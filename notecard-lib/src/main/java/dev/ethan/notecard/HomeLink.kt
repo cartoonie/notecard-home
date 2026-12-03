@@ -23,6 +23,7 @@ object HomeLink {
     const val PKG = "dev.ethan.notecard"
     const val AUTHORITY = "dev.ethan.notecard.bridge"
     val THEME_URI: Uri = Uri.parse("content://$AUTHORITY/theme")
+    val SUMMARY_URI: Uri = Uri.parse("content://$AUTHORITY/summary")
     private const val LOCAL = "home_link"
 
     fun noteCardInstalled(c: Context): Boolean = try { c.packageManager.getApplicationInfo(PKG, 0).enabled } catch (e: Exception) { false }
@@ -74,6 +75,39 @@ object HomeLink {
         val t = C.THEMES[i.coerceIn(0, C.THEMES.lastIndex)]
         val bg = Color.parseColor(t.bg)
         return (Color.red(bg) * 299 + Color.green(bg) * 587 + Color.blue(bg) * 114) / 1000 > 140
+    }
+
+    /** What the NoteCard page shows when no card is open: from NoteCard, never anything from a card. */
+    class Summary(
+        val streak: Int, val saves: Int, val achievements: Int, val achievementsTotal: Int,
+        val pet: Pet?, val cardName: String?, val mailFrom: String?, val lastSave: Long, val friends: Int
+    ) {
+        /** The card cat's face and words right now, if there is one. */
+        fun catMood(): Pair<Int, String>? = pet?.let { dev.ethan.notecard.petMood(it, (System.currentTimeMillis() / 3_600_000L).toInt(), java.time.LocalTime.now().hour) }
+    }
+
+    /** Asks NoteCard for its stats. Call off the main thread. Null if NoteCard can't be asked. */
+    fun summary(c: Context): Summary? = try {
+        c.contentResolver.query(SUMMARY_URI, null, null, null, null)?.use { k ->
+            if (!k.moveToFirst()) return@use null
+            fun int(n: String) = k.getColumnIndex(n).let { if (it < 0 || k.isNull(it)) 0 else k.getInt(it) }
+            fun str(n: String) = k.getColumnIndex(n).let { if (it < 0 || k.isNull(it)) null else k.getString(it) }
+            fun long(n: String) = k.getColumnIndex(n).let { if (it < 0 || k.isNull(it)) 0L else k.getLong(it) }
+            val pet = str("pet_name")?.let { Pet(it, int("pet_born"), int("pet_fed")) }
+            Summary(int("streak"), int("saves"), int("achievements"), int("achievements_total"), pet,
+                str("card_name"), str("mail_from"), long("last_save"), k.getColumnIndex("friends").let { if (it < 0) -1 else k.getInt(it) })
+        }
+    } catch (e: Exception) { null }
+
+    /** Hands a card that was tapped on the launcher's NoteCard page to the NoteCard app. */
+    fun openCard(c: Context, tag: android.nfc.Tag, message: android.nfc.NdefMessage?): Boolean {
+        val i = Intent(android.nfc.NfcAdapter.ACTION_NDEF_DISCOVERED)
+            .setClassName(PKG, "$PKG.MainActivity")
+            .setType(Vault.MIME)
+            .putExtra(android.nfc.NfcAdapter.EXTRA_TAG, tag)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (message != null) i.putExtra(android.nfc.NfcAdapter.EXTRA_NDEF_MESSAGES, arrayOf<android.os.Parcelable>(message))
+        return try { c.startActivity(i); true } catch (e: Exception) { false }
     }
 
     /** Opens the NoteCard app, growing out of [from]. False if it isn't installed. */

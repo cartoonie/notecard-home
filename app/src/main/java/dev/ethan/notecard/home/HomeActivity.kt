@@ -87,6 +87,10 @@ class HomeActivity : Activity(), Catalog.Listener {
     private var scene: View? = null
     var widgets: WidgetHost? = null
         private set
+    private var noteCardPage: NoteCardPage? = null
+    private var firstRender = true
+    private var readerOn = false
+    private val reader = android.nfc.NfcAdapter.ReaderCallback { tag -> cardTapped(tag) }
     private var pendingWidget = -1
     private var pendingInfo: AppWidgetProviderInfo? = null
 
@@ -175,6 +179,8 @@ class HomeActivity : Activity(), Catalog.Listener {
         resumed = true
         // Changed the theme here or in NoteCard (or the scene setting)? Put the new one on.
         if (look.theme != HomeLink.theme(this) || look.sceneOnHome != (look.hasScene && store.sceneOnHome(look.theme))) { recreate(); return }
+        updateReader()
+        if (workspace?.page == -1) noteCardPage?.refresh()
         bg.execute { if (HomeLink.sync(this)) runOnUiThread { if (!isFinishing) recreate() } }
         if (renderedVersion != Home.version) render()
         updateGlance()
@@ -184,6 +190,7 @@ class HomeActivity : Activity(), Catalog.Listener {
     override fun onPause() {
         super.onPause()
         resumed = false
+        updateReader()
     }
 
     override fun onStop() {
@@ -223,8 +230,6 @@ class HomeActivity : Activity(), Catalog.Listener {
     override fun onAppsChanged() {
         if (Home.fresh) {
             Home.makeFirstLayout()
-            // A new home screen starts with NoteCard's widget at the top, if NoteCard is here.
-            if (!Home.fresh && HomeLink.noteCardInstalled(this)) root.postDelayed({ addNoteCardWidget() }, 600)
         }
         fallback?.let { return }
         render()
@@ -264,11 +269,15 @@ class HomeActivity : Activity(), Catalog.Listener {
     private fun buildHome() {
         val built = Guard.guard("home screen", false) {
             val h = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
-            nudge = Guard.view(this, "nudge") { buildNudge() }
-            h.addView(nudge, LinearLayout.LayoutParams(-1, -2))
             h.addView(Guard.view(this, "glance") { buildGlance() }, LinearLayout.LayoutParams(-1, dp(72)))
             val ws = Workspace(this)
-            ws.onPageChanged = { p -> dots?.current = p; ws.pageView(p)?.announceForAccessibility("Page ${p + 1} of ${ws.pageCount}") }
+            ws.onPageChanged = { p ->
+                dots?.current = ws.index
+                if (p == -1) { noteCardPage?.announceForAccessibility("NoteCard"); noteCardPage?.refresh() }
+                else ws.pageView(p)?.announceForAccessibility("Page ${p + 1} of ${ws.pageCount}")
+                updateReader()
+            }
+            noteCardPage = Guard.guard("notecard page", null) { NoteCardPage(this) }
             workspace = ws
             h.addView(ws, LinearLayout.LayoutParams(-1, 0, 1f))
             dots = PageDots(this)
@@ -328,13 +337,18 @@ class HomeActivity : Activity(), Catalog.Listener {
         renderedVersion = Home.version
         val ws = workspace ?: return
         Guard.guard("render", Unit) {
-            val current = ws.page
+            val current = if (firstRender) 0 else ws.page
+            firstRender = false
             ws.removeAllViews()
+            // The NoteCard page comes first: swipe right from the first home page to reach it.
+            noteCardPage?.let { (it.parent as? android.view.ViewGroup)?.removeView(it); ws.addView(it) }
+            ws.lead = if (noteCardPage != null) 1 else 0
             val pages = layout.pages + (if (dragging != null) 1 else 0)
             for (p in 0 until pages) ws.addView(Guard.guard("page $p", CellLayout(this, layout.cols, layout.rows, p)) { buildPage(p) })
             ws.snapTo(current.coerceAtMost(pages - 1), animate = false)
-            dots?.count = pages
-            dots?.current = ws.page
+            dots?.lead = ws.lead
+            dots?.count = ws.childCount
+            dots?.current = ws.index
             dock?.let { d ->
                 d.removeAllViews()
                 layout.dock.forEachIndexed { i, it -> if (it != null) d.add(Guard.view(this, "dock icon") { itemView(it) }, i, 0) }
@@ -574,7 +588,9 @@ class HomeActivity : Activity(), Catalog.Listener {
 
     private fun setDrawer(p: Float) {
         val d = drawer ?: return
+        val was = d.progress
         d.setProgress(p)
+        if ((was == 0f) != (p == 0f)) updateReader()
         home?.alpha = 1f - p
         home?.translationY = -p * dp(48)
         home?.importantForAccessibility = if (p >= 1f) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -638,15 +654,19 @@ class HomeActivity : Activity(), Catalog.Listener {
         private var downX = 0f
         private var downY = 0f
         private var swiping = false
+        private var shaded = false
         private val slop = ViewConfiguration.get(this@HomeActivity).scaledTouchSlop
 
         override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
             if (drawer == null || popupsOpen() || dragging != null) return false
+            if (workspace?.page == -1) return false // the NoteCard page keeps its own touches
             if ((drawer?.progress ?: 0f) > 0f && !tracking) return false
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; swiping = false }
+                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; swiping = false; shaded = false }
                 MotionEvent.ACTION_MOVE -> {
                     val dy = downY - e.rawY
+                    // Swipe down anywhere: the notification shade, like the Pixel.
+                    if (!shaded && -dy > slop * 2 && -dy > abs(e.rawX - downX) * 1.5f) { shaded = true; expandNotifications(); return true }
                     if (!swiping && dy > slop && dy > abs(e.rawX - downX) * 1.2f) {
                         swiping = true
                         val start = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_DOWN }
@@ -660,6 +680,7 @@ class HomeActivity : Activity(), Catalog.Listener {
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
+            if (shaded) return true
             if (!swiping) return super.onTouchEvent(e)
             drawerDrag(e, fromHome = true)
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) swiping = false
@@ -770,6 +791,41 @@ class HomeActivity : Activity(), Catalog.Listener {
         try { startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: ActivityNotFoundException) {
             try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) { }
         }
+    }
+
+    // ------------------------------------------------------------------ cards on the NoteCard page
+
+    /** Reads cards only while the NoteCard page is showing (so tap-to-pay works everywhere else). */
+    private fun updateReader() {
+        val want = resumed && noteCardPage != null && workspace?.page == -1 && (drawer?.progress ?: 0f) == 0f
+        if (want == readerOn) return
+        val nfc = android.nfc.NfcAdapter.getDefaultAdapter(this)
+        if (nfc != null && nfc.isEnabled) Guard.guard("reader mode", Unit) {
+            if (want) nfc.enableReaderMode(this, reader,
+                android.nfc.NfcAdapter.FLAG_READER_NFC_A or android.nfc.NfcAdapter.FLAG_READER_NFC_B or
+                    android.nfc.NfcAdapter.FLAG_READER_NFC_F or android.nfc.NfcAdapter.FLAG_READER_NFC_V, null)
+            else nfc.disableReaderMode(this)
+        }
+        readerOn = want
+        noteCardPage?.updateHint(want)
+    }
+
+    /** A card was held to the phone on the NoteCard page (called on the NFC thread). */
+    private fun cardTapped(tag: android.nfc.Tag) {
+        val msg = try { android.nfc.tech.Ndef.get(tag)?.cachedNdefMessage } catch (e: Exception) { null }
+        runOnUiThread {
+            noteCardPage?.cat?.happy()
+            if (!HomeLink.openCard(this, tag, msg)) toast("NoteCard isn't installed")
+        }
+    }
+
+    /** Pulls down the notification shade (the same call other launchers use). */
+    @SuppressLint("WrongConstant")
+    fun expandNotifications() {
+        try {
+            val sb = getSystemService("statusbar")
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(sb)
+        } catch (e: Exception) { Guard.note("notification shade", e) }
     }
 
     fun openNoteCard(from: View?) {
@@ -924,7 +980,7 @@ class HomeActivity : Activity(), Catalog.Listener {
             it.setPadding(dp(6), 0, dp(6), 0)
             it.setOnDragListener(dragListener(it))
         })
-        dots?.count = workspace?.pageCount ?: 1
+        dots?.count = workspace?.childCount ?: 1
         val ok = Guard.guard("drag", false) {
             v.startDragAndDrop(android.content.ClipData.newPlainText("home", v.label), View.DragShadowBuilder(v), p, View.DRAG_FLAG_OPAQUE)
         }

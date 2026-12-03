@@ -4,6 +4,16 @@
     <!-- Offline on purpose: no INTERNET permission. Search hands your query to Brave (or your
          browser); the launcher itself never goes online. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Swipe down on the home screen to pull down notifications. -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Reading cards on the NoteCard page (only while that page is showing). -->
+    <uses-permission android:name="android.permission.NFC" />
+    <!-- NoteCard's home bridge: the shared theme and your stats. Both apps are signed with the
+         same key, so both declare it and only they can use it. -->
+    <permission
+        android:name="dev.ethan.notecard.permission.HOME_BRIDGE"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ethan.notecard.permission.HOME_BRIDGE" />
 
     <!-- Android 11+ only shows an app the packages it says it needs to see. -->
     <queries>
@@ -34,7 +44,7 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.APP_CALENDAR" />
         </intent>
-        <!-- NoteCard itself (for "Open NoteCard"). -->
+        <!-- NoteCard itself: opening it, its widget and its home bridge. -->
         <package android:name="dev.ethan.notecard" />
     </queries>
 

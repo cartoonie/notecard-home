@@ -122,7 +122,7 @@ class Store(private val c: Context) {
         get() = prefs.getBoolean("show_date", true)
         set(v) = prefs.edit().putBoolean("show_date", v).apply()
     var addNewApps: Boolean
-        get() = prefs.getBoolean("add_new_apps", true)
+        get() = prefs.getBoolean("add_new_apps", false)
         set(v) = prefs.edit().putBoolean("add_new_apps", v).apply()
     var alwaysDefaultBrowser: Boolean
         get() = prefs.getBoolean("always_default_browser", false)

@@ -292,8 +292,13 @@ class CellLayout(private val a: HomeActivity, val cols: Int, val rows: Int, val 
  * along (live wallpapers that follow the pages do).
  */
 class Workspace(private val a: HomeActivity) : ViewGroup(a) {
-    var page = 0
+    /** Which child is showing. Children before [lead] aren't home pages (the NoteCard page). */
+    var index = 0
         private set
+    /** How many pages come before the first home page (1 when the NoteCard page is on). */
+    var lead = 0
+    /** The home page showing: 0 is the first, -1 is the NoteCard page. */
+    val page: Int get() = index - lead
     var onPageChanged: ((Int) -> Unit)? = null
 
     private val scroller = OverScroller(a)
@@ -306,9 +311,10 @@ class Workspace(private val a: HomeActivity) : ViewGroup(a) {
     private var dragging = false
     private val wallpaper = WallpaperManager.getInstance(a)
 
-    val pageCount: Int get() = childCount
+    /** Home pages (not counting the NoteCard page). */
+    val pageCount: Int get() = childCount - lead
 
-    fun pageView(i: Int): CellLayout? = getChildAt(i) as? CellLayout
+    fun pageView(i: Int): CellLayout? = getChildAt(i + lead) as? CellLayout
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         val w = MeasureSpec.getSize(wSpec); val h = MeasureSpec.getSize(hSpec)
@@ -319,14 +325,16 @@ class Workspace(private val a: HomeActivity) : ViewGroup(a) {
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val w = r - l
         for (i in 0 until childCount) getChildAt(i).layout(i * w, 0, (i + 1) * w, b - t)
-        if (changed && w > 0) { scrollTo(page.coerceIn(0, max(0, childCount - 1)) * w, 0); updateWallpaper() }
+        if (changed && w > 0) { scrollTo(index.coerceIn(0, max(0, childCount - 1)) * w, 0); updateWallpaper() }
     }
 
-    /** Jumps (or slides) to page [p]. */
-    fun snapTo(p: Int, animate: Boolean = true) {
-        val target = p.coerceIn(0, max(0, childCount - 1))
-        val changed = target != page
-        page = target
+    /** Jumps (or slides) to home page [p] (-1: the NoteCard page). */
+    fun snapTo(p: Int, animate: Boolean = true) = snapToIndex(p + lead, animate)
+
+    fun snapToIndex(i: Int, animate: Boolean = true) {
+        val target = i.coerceIn(0, max(0, childCount - 1))
+        val changed = target != index
+        index = target
         if (width == 0) return
         if (animate) {
             scroller.forceFinished(true)
@@ -395,11 +403,11 @@ class Workspace(private val a: HomeActivity) : ViewGroup(a) {
                     val vx = velocity?.xVelocity ?: 0f
                     val w = max(1, width)
                     val target = when {
-                        vx < -minFling -> page + 1
-                        vx > minFling -> page - 1
+                        vx < -minFling -> index + 1
+                        vx > minFling -> index - 1
                         else -> (scrollX + w / 2) / w
                     }
-                    snapTo(target)
+                    snapToIndex(target)
                 }
                 dragging = false
                 velocity?.recycle(); velocity = null
@@ -411,10 +419,12 @@ class Workspace(private val a: HomeActivity) : ViewGroup(a) {
 
 /** The dots under the pages. Hidden when there's only one page. */
 class PageDots(private val a: HomeActivity) : View(a) {
+    /** Dots before this are the NoteCard page, drawn as a ring. */
+    var lead = 0
     var count = 1
         set(v) { field = v; visibility = if (v > 1) VISIBLE else INVISIBLE; invalidate() }
     var current = 0
-        set(v) { field = v; invalidate(); contentDescription = "Page ${v + 1} of $count" }
+        set(v) { field = v; invalidate(); contentDescription = if (v < lead) "NoteCard page" else "Page ${v - lead + 1} of ${count - lead}" }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
     override fun onDraw(canvas: Canvas) {
@@ -424,7 +434,11 @@ class PageDots(private val a: HomeActivity) : View(a) {
         var x = (width - total) / 2f
         for (i in 0 until count) {
             p.color = Look.withAlpha(a.look.homeText, if (i == current) 0.95f else 0.4f)
-            canvas.drawCircle(x, height / 2f, if (i == current) r * 1.15f else r, p)
+            if (i < lead) {
+                p.style = Paint.Style.STROKE; p.strokeWidth = r * 0.6f
+                canvas.drawCircle(x, height / 2f, r * 1.1f, p)
+                p.style = Paint.Style.FILL
+            } else canvas.drawCircle(x, height / 2f, if (i == current) r * 1.15f else r, p)
             x += gap
         }
     }

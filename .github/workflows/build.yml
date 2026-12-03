@@ -5,7 +5,7 @@ name: Build
 # Obtainium) always has the newest build.
 on:
   push:
-    branches: [main]
+    branches: [main, big-update]
   pull_request:
   workflow_dispatch:
 
