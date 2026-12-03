@@ -32,7 +32,7 @@ class MenuAction(val icon: Int, val label: String, val go: () -> Unit)
 
 private fun HomeActivity.card(): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
-    background = Look.round(look.surface, dp(24).toFloat())
+    background = look.panel(look.surface, 24)
     elevation = dp(8).toFloat()
     setPadding(0, dp(8), 0, dp(8))
     isClickable = true
@@ -55,7 +55,7 @@ private fun HomeActivity.menuRow(icon: Int, label: String, tint: Boolean, go: ()
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }, LinearLayout.LayoutParams(dp(24), dp(24)))
     row.addView(TextView(this).apply {
-        text = label; textSize = 15f; setTextColor(look.onSurface); setPadding(dp(16), 0, 0, 0)
+        text = label; textSize = 15f; typeface = look.tag; setTextColor(look.onSurface); setPadding(dp(16), 0, 0, 0)
         maxLines = 1
     }, LinearLayout.LayoutParams(-2, -2))
     return row
@@ -141,6 +141,7 @@ private fun HomeActivity.shortcutRow(s: ShortcutInfo): View {
 fun HomeActivity.homeMenu(anchorX: Int, anchorY: Int) {
     val c = card()
     c.addView(menuRow(R.drawable.ic_swatch, "Wallpaper and style", true) { openWallpaper() })
+    c.addView(menuRow(R.drawable.ic_plus, "Widgets", true) { widgetPicker() })
     c.addView(menuRow(R.drawable.ic_sliders, "Home settings", true) { openSettings() })
     showNear(c, Rect(anchorX, anchorY, anchorX, anchorY))
 }
@@ -152,7 +153,7 @@ fun HomeActivity.openFolder(id: Long, from: View?) {
     val name = EditText(this).apply {
         setText(f.name)
         hint = "Unnamed folder"
-        textSize = 20f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        textSize = 20f; typeface = look.head
         gravity = Gravity.CENTER
         background = null
         isSingleLine = true

@@ -52,7 +52,12 @@ class Drawer(private val a: HomeActivity) : FrameLayout(a) {
         private set
 
     init {
-        setBackgroundColor(a.look.surface)
+        // The theme's own background (Aero's sky, Riced's wallpaper…) or colour, and its scene.
+        background = a.look.ground() ?: android.graphics.drawable.ColorDrawable(a.look.surface)
+        a.look.scene()?.let { sc ->
+            sc.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            addView(sc, LayoutParams(-1, -1))
+        }
         isClickable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         val pad = a.dp(16)
@@ -61,7 +66,7 @@ class Drawer(private val a: HomeActivity) : FrameLayout(a) {
         val bar = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Look.round(a.look.surfaceHigh, a.dp(28).toFloat())
+            background = a.look.panel(a.look.surfaceHigh, 28)
             setPadding(a.dp(16), 0, a.dp(6), 0)
         }
         bar.addView(ImageView(a).apply {
@@ -73,6 +78,7 @@ class Drawer(private val a: HomeActivity) : FrameLayout(a) {
             background = null
             isSingleLine = true
             textSize = 16f
+            typeface = a.look.tag
             setTextColor(a.look.onSurface); setHintTextColor(a.look.onSurfaceMuted)
             imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -133,7 +139,7 @@ class Drawer(private val a: HomeActivity) : FrameLayout(a) {
     }
 
     private fun sectionLabel(t: String) = TextView(a).apply {
-        text = t; textSize = 13f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        text = t; textSize = 13f; typeface = a.look.head
         setTextColor(a.look.onSurfaceMuted)
         setPadding(a.dp(24), a.dp(4), a.dp(24), a.dp(4))
         isAllCaps = false
@@ -219,7 +225,7 @@ class Drawer(private val a: HomeActivity) : FrameLayout(a) {
         }
         row.addView(ImageView(a).apply { setImageResource(icon); setColorFilter(a.look.accent) }, LinearLayout.LayoutParams(a.dp(22), a.dp(22)))
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(18), 0, 0, 0) }
-        col.addView(TextView(a).apply { text = title; textSize = 16f; setTextColor(a.look.onSurface) })
+        col.addView(TextView(a).apply { text = title; textSize = 16f; typeface = a.look.tag; setTextColor(a.look.onSurface) })
         if (sub != null) col.addView(TextView(a).apply { text = sub; textSize = 13f; setTextColor(a.look.onSurfaceMuted) })
         row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
         return row

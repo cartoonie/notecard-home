@@ -253,6 +253,47 @@ class HomeLayoutTest {
         assertValid(l)
     }
 
+    @Test fun widgetsTakeTheirSpaceAndStayOnTheGrid() {
+        val l = HomeLayout()
+        val a = l.addApp(app("a"))
+        val w = l.addWidget(7, "p/q", 4, 2)
+        assertEquals(Where.Grid(0, 0, 1), l.where(w.id)) // the first 4x2 gap is under a's row
+        val b = l.addApp(app("b"))
+        assertEquals(Where.Grid(0, 1, 0), l.where(b.id))
+        val c = l.addApp(app("c"))
+        assertEquals(Where.Grid(0, 2, 0), l.where(c.id))
+        assertFalse(l.moveToDock(w.id, 0))
+        assertFalse(l.dropOnto(a.id, w.id))
+        assertFalse(l.dropOnto(w.id, a.id))
+        assertFalse(l.addOnto(AppItem(l.newId(), app("n")), w.id))
+        assertFalse(l.rename(w.id, "x"))
+        assertTrue(l.moveToGrid(w.id, 0, 0, 3))
+        assertFalse(l.moveToGrid(w.id, 0, 1, 4)) // would hang off the bottom
+        assertValid(l)
+    }
+
+    @Test fun resizeOnlyIntoFreeSpace() {
+        val l = HomeLayout()
+        val w = l.addWidget(7, "p/q", 2, 1)
+        val a = l.addApp(app("a"))   // lands at (2,0)
+        assertEquals(Where.Grid(0, 2, 0), l.where(a.id))
+        assertFalse(l.resize(w.id, 3, 1))
+        assertTrue(l.resize(w.id, 2, 3))
+        assertEquals(3, l.placed(w.id)!!.h)
+        assertFalse(l.resize(w.id, 2, 6))
+        assertFalse(l.resize(999, 1, 1))
+        assertValid(l)
+    }
+
+    @Test fun uninstallingAWidgetsAppRemovesIt() {
+        val l = HomeLayout()
+        l.addWidget(7, "gone/gone.W", 2, 2)
+        l.addApp(app("a"))
+        assertEquals(1, l.removePackage("gone", 0))
+        assertTrue(l.widgets().isEmpty())
+        assertValid(l)
+    }
+
     @Test fun repairFixesOverlapsDuplicatesAndLoneFolders() {
         val l = HomeLayout()
         l.grid.add(Placed(AppItem(1, app("a")), 0, 0, 0))

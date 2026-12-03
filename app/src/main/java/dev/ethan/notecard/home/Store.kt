@@ -131,6 +131,10 @@ class Store(private val c: Context) {
         get() = prefs.getBoolean("default_nudge_dismissed", false)
         set(v) = prefs.edit().putBoolean("default_nudge_dismissed", v).apply()
 
+    /** Whether theme [theme]'s drifting scene shows over the wallpaper on the home screen. */
+    fun sceneOnHome(theme: Int): Boolean = prefs.getBoolean("scene_$theme", true)
+    fun setSceneOnHome(theme: Int, on: Boolean) = prefs.edit().putBoolean("scene_$theme", on).apply()
+
     // ------------------------------------------------------------------ usage
 
     fun countLaunch(key: String) {

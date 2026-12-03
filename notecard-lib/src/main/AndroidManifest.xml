@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nothing declared: NoteCard's own manifest (NFC, its activity, its widget) belongs to the
+     NoteCard app. The launcher only borrows NoteCard's code and art. -->
+<manifest />

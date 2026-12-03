@@ -17,6 +17,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import dev.ethan.notecard.HomeLink
 import dev.ethan.notecard.home.model.AppItem
 import dev.ethan.notecard.home.model.HomeLayout
 import dev.ethan.notecard.home.model.LayoutCodec
@@ -94,6 +95,24 @@ class HomeSettingsActivity : Activity() {
                 startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
 
+            // NoteCard.
+            section("NoteCard")
+            val installed = HomeLink.noteCardInstalled(this)
+            val linked = installed && HomeLink.linked(this)
+            note(when {
+                linked -> "Linked to NoteCard. The theme is shared: change it here or in NoteCard and both follow."
+                installed -> "NoteCard is installed, but this version can't share its theme yet. Update NoteCard and they'll link up. Until then the launcher keeps its own theme."
+                else -> "NoteCard isn't installed. The launcher still wears NoteCard's themes."
+            })
+            button("Theme: ${look.themeName}") { themePicker() }
+            if (look.hasScene) switch("Show ${look.themeName}'s scene on the home screen", store.sceneOnHome(look.theme)) { store.setSceneOnHome(look.theme, it) }
+            if (installed) {
+                button("Add NoteCard's widget to the home screen") {
+                    startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(HomeActivity.EXTRA_ADD_NOTECARD_WIDGET, true))
+                }
+                button("Open NoteCard") { HomeLink.openNoteCard(this) }
+            }
+
             // Glance.
             section("At the top")
             switch("Show the date", store.showDate) { store.showDate = it }
@@ -139,10 +158,20 @@ class HomeSettingsActivity : Activity() {
             section("About")
             val (code, name) = Home.versionOf(this)
             note("NoteCard Home $name (build $code). Offline: no internet permission, no accounts, no analytics.")
-            if (packageManager.getLaunchIntentForPackage("dev.ethan.notecard") != null) button("Open NoteCard") {
-                packageManager.getLaunchIntentForPackage("dev.ethan.notecard")?.let { startActivity(it) }
-            }
         }
+    }
+
+    private fun themePicker() {
+        val names = HomeLink.themeNames().mapIndexed { i, n -> if (i == look.theme) "$n  (now)" else n }.toTypedArray()
+        AlertDialog.Builder(this, dialogTheme())
+            .setTitle("Theme")
+            .setItems(names) { _, i ->
+                val both = HomeLink.setTheme(this, i)
+                toast(if (both) "NoteCard changed too" else "Theme changed")
+                recreate()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     // ------------------------------------------------------------------ layout files

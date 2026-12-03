@@ -56,5 +56,6 @@ android {
 }
 
 dependencies {
+    implementation(project(":notecard"))
     testImplementation("junit:junit:4.13.2")
 }

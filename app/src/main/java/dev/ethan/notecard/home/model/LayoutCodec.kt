@@ -11,6 +11,7 @@ package dev.ethan.notecard.home.model
  *   item: {"t":"app","id":1,"pkg":"…","cls":"…","user":0,"label":"…"}
  *         {"t":"shortcut","id":2,"pkg":"…","sid":"…","user":0,"label":"…"}
  *         {"t":"folder","id":3,"name":"…","items":[…]}
+ *         {"t":"widget","id":4,"wid":17,"provider":"pkg/cls"}   (on the grid only; w and h are its size)
  *
  * Reading is forgiving: items of a type it doesn't know (from a newer version) are skipped, and
  * whatever it reads is repaired (see HomeLayout.repair) so it's always a valid layout.
@@ -38,6 +39,7 @@ object LayoutCodec {
         is AppItem -> linkedMapOf("t" to "app", "id" to i.id, "pkg" to i.app.pkg, "cls" to i.app.cls, "user" to i.app.user, "label" to i.label)
         is ShortcutItem -> linkedMapOf("t" to "shortcut", "id" to i.id, "pkg" to i.pkg, "sid" to i.shortcutId, "user" to i.user, "label" to i.label)
         is FolderItem -> linkedMapOf("t" to "folder", "id" to i.id, "name" to i.name, "items" to i.items.map(::item))
+        is WidgetItem -> linkedMapOf("t" to "widget", "id" to i.id, "wid" to i.widgetId, "provider" to i.provider)
     }
 
     /** Reads a layout. Throws [BadLayout] if the text isn't a NoteCard Home layout at all. */
@@ -79,6 +81,13 @@ object LayoutCodec {
                 val pkg = m["pkg"] as? String ?: return null
                 val sid = m["sid"] as? String ?: return null
                 ShortcutItem(id, pkg, sid, (m["user"] as? Number)?.toLong() ?: 0L, m["label"] as? String ?: "")
+            }
+            "widget" -> {
+                if (depth > 0) return null
+                val wid = (m["wid"] as? Number)?.toInt() ?: return null
+                val prov = m["provider"] as? String ?: return null
+                if (!prov.contains('/')) return null
+                WidgetItem(id, wid, prov)
             }
             "folder" -> {
                 if (depth > 0) return null

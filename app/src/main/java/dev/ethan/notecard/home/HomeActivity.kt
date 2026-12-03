@@ -35,12 +35,17 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import dev.ethan.notecard.CatEyes
+import dev.ethan.notecard.HomeLink
 import dev.ethan.notecard.home.model.AppItem
 import dev.ethan.notecard.home.model.BraveSearch
 import dev.ethan.notecard.home.model.FolderItem
 import dev.ethan.notecard.home.model.HomeLayout
 import dev.ethan.notecard.home.model.Item
 import dev.ethan.notecard.home.model.ShortcutItem
+import dev.ethan.notecard.home.model.WidgetItem
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -79,6 +84,11 @@ class HomeActivity : Activity(), Catalog.Listener {
     private var drawer: Drawer? = null
     private var dropBar: LinearLayout? = null
     private var fallback: FallbackHome? = null
+    private var scene: View? = null
+    var widgets: WidgetHost? = null
+        private set
+    private var pendingWidget = -1
+    private var pendingInfo: AppWidgetProviderInfo? = null
 
     var insetTop = 0
         private set
@@ -124,6 +134,7 @@ class HomeActivity : Activity(), Catalog.Listener {
         }
         setContentView(root)
 
+        widgets = Guard.guard("widget host", null) { WidgetHost(this) }
         catalog.listener = this
         catalog.startWatching()
         val safeMode = Guard.starting()
@@ -136,6 +147,19 @@ class HomeActivity : Activity(), Catalog.Listener {
             addAction(Intent.ACTION_DATE_CHANGED); addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED)
         })
         root.postDelayed({ Guard.settled() }, 60_000)
+        handleExtras(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        widgets?.start()
+    }
+
+    /** Home settings can ask the home screen to add NoteCard's widget. */
+    private fun handleExtras(i: Intent?) {
+        if (i?.getBooleanExtra(EXTRA_ADD_NOTECARD_WIDGET, false) != true) return
+        i.removeExtra(EXTRA_ADD_NOTECARD_WIDGET)
+        root.post { addNoteCardWidget() }
     }
 
     override fun onDestroy() {
@@ -149,6 +173,9 @@ class HomeActivity : Activity(), Catalog.Listener {
     override fun onResume() {
         super.onResume()
         resumed = true
+        // Changed the theme here or in NoteCard (or the scene setting)? Put the new one on.
+        if (look.theme != HomeLink.theme(this) || look.sceneOnHome != (look.hasScene && store.sceneOnHome(look.theme))) { recreate(); return }
+        bg.execute { if (HomeLink.sync(this)) runOnUiThread { if (!isFinishing) recreate() } }
         if (renderedVersion != Home.version) render()
         updateGlance()
         updateNudge()
@@ -161,6 +188,7 @@ class HomeActivity : Activity(), Catalog.Listener {
 
     override fun onStop() {
         super.onStop()
+        widgets?.stop()
         // Coming back to home always shows the home screen, not a menu or the drawer.
         closePopups()
         if ((drawer?.progress ?: 0f) > 0f) closeDrawer(animate = false)
@@ -169,6 +197,7 @@ class HomeActivity : Activity(), Catalog.Listener {
     /** Pressing home while already on the home screen: close things, then go to the first page. */
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        if (intent?.getBooleanExtra(EXTRA_ADD_NOTECARD_WIDGET, false) == true) { handleExtras(intent); return }
         if (!resumed) return
         when {
             popupsOpen() -> closePopups()
@@ -192,7 +221,11 @@ class HomeActivity : Activity(), Catalog.Listener {
     // ------------------------------------------------------------------ catalog changes
 
     override fun onAppsChanged() {
-        if (Home.fresh) Home.makeFirstLayout()
+        if (Home.fresh) {
+            Home.makeFirstLayout()
+            // A new home screen starts with NoteCard's widget at the top, if NoteCard is here.
+            if (!Home.fresh && HomeLink.noteCardInstalled(this)) root.postDelayed({ addNoteCardWidget() }, 600)
+        }
         fallback?.let { return }
         render()
         drawer?.reload()
@@ -213,6 +246,7 @@ class HomeActivity : Activity(), Catalog.Listener {
 
     override fun onPackageRemoved(pkg: String, user: Long) {
         icons.forget(pkg)
+        if (user == 0L) layout.widgets().filter { it.pkg == pkg }.forEach { widgets?.delete(it.widgetId) }
         if (layout.removePackage(pkg, user) > 0) { layout.compact(); Home.changed() }
     }
 
@@ -246,6 +280,12 @@ class HomeActivity : Activity(), Catalog.Listener {
             h.addView(d, LinearLayout.LayoutParams(-1, dp(100)).apply { setMargins(dp(8), 0, dp(8), 0) })
             h.addView(Guard.view(this, "search bar") { buildSearchBar() }, LinearLayout.LayoutParams(-1, dp(52)).apply { setMargins(dp(20), dp(4), dp(20), dp(12)) })
             home = h
+            // The theme's drifting scene, over the wallpaper and under everything else.
+            if (look.sceneOnHome) look.scene()?.let { sc ->
+                sc.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                root.addView(sc, FrameLayout.LayoutParams(-1, -1))
+                scene = sc
+            }
             root.addView(h, FrameLayout.LayoutParams(-1, -1))
 
             drawer = Guard.guard("drawer", null) { Drawer(this).also { dr -> root.addView(dr, FrameLayout.LayoutParams(-1, -1)); dr.setProgress(0f) } }
@@ -312,8 +352,20 @@ class HomeActivity : Activity(), Catalog.Listener {
             homeMenu(r.left + (x + 0.5f).times(v.cellW).toInt(), r.top + (y * v.cellH))
         }
         cl.setOnDragListener(dragListener(cl))
-        for (pl in layout.pageItems(p)) cl.add(Guard.view(this, "icon") { itemView(pl.item) }, pl.x, pl.y, pl.w, pl.h)
+        for (pl in layout.pageItems(p)) {
+            val v = if (pl.item is WidgetItem) Guard.view(this, "widget") { widgetView(pl.item) } else Guard.view(this, "icon") { itemView(pl.item) }
+            cl.add(v, pl.x, pl.y, pl.w, pl.h)
+        }
         return cl
+    }
+
+    private fun widgetView(item: WidgetItem): View {
+        val f = WidgetFrame(this, item)
+        val v = widgets?.view(item.widgetId)
+        if (v != null) f.hold(v) else f.missing()
+        f.onSized = { child, w, h -> widgets?.sized(child, w, h) }
+        f.onLongPress = { widgetMenu(it) }
+        return f
     }
 
     /** The view for one item on the home screen or in the dock. */
@@ -339,6 +391,7 @@ class HomeActivity : Activity(), Catalog.Listener {
                 v.bindFolder(item.id, item.name, apps, item.items.size)
                 v.setOnClickListener { openFolder(item.id, v) }
             }
+            is WidgetItem -> return widgetView(item)
         }
         v.setOnLongClickListener { v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); itemMenu(v, onHome = true); true }
         v.onDragOut = { iv -> startDrag(iv, DragPayload(iv.itemId, iv.app)) }
@@ -359,7 +412,7 @@ class HomeActivity : Activity(), Catalog.Listener {
                 loadShortcutIcon(item, v)
                 v.setOnClickListener { startPinned(item, v); closePopups() }
             }
-            is FolderItem -> return View(this)
+            is FolderItem, is WidgetItem -> return View(this)
         }
         v.setOnLongClickListener { itemMenu(v, onHome = true); true }
         v.onDragOut = { iv -> closePopups(); startDrag(iv, DragPayload(iv.itemId, iv.app)) }
@@ -391,10 +444,20 @@ class HomeActivity : Activity(), Catalog.Listener {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(28), dp(12), dp(28), 0)
+            setPadding(dp(20), dp(12), dp(16), 0)
         }
+        // NoteCard's logo in the current theme: tap to open NoteCard.
+        row.addView(ImageView(this).apply {
+            setImageResource(look.logo)
+            look.logoTint?.let { setColorFilter(it) }
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = ripple()
+            contentDescription = "Open NoteCard"
+            setOnClickListener { v -> openNoteCard(v) }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         val t = TextView(this).apply {
             textSize = 22f
+            typeface = look.head
             setTextColor(look.homeText)
             if (look.homeShadow != 0) setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), look.homeShadow)
             setOnClickListener { openCalendar() }
@@ -402,7 +465,14 @@ class HomeActivity : Activity(), Catalog.Listener {
             setPadding(dp(4), dp(6), dp(4), dp(6))
         }
         glanceText = t
-        row.addView(t, LinearLayout.LayoutParams(-2, -2))
+        row.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+        // The cat, watching from the corner. Tap: NoteCard. Hold: pet it.
+        row.addView(CatEyes(this, look.eye).apply {
+            mood = CatEyes.WATCH
+            contentDescription = "The cat. Opens NoteCard"
+            isClickable = true
+            setOnClickListener { v -> openNoteCard(v) }
+        }, LinearLayout.LayoutParams(dp(76), dp(40)))
         updateGlance()
         return row
     }
@@ -425,7 +495,7 @@ class HomeActivity : Activity(), Catalog.Listener {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Look.round(look.barFill, dp(20).toFloat())
+            background = look.panel(look.barFill, 20)
             setPadding(dp(16), dp(10), dp(6), dp(10))
             elevation = dp(2).toFloat()
         }
@@ -461,7 +531,7 @@ class HomeActivity : Activity(), Catalog.Listener {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Look.round(look.barFill, dp(26).toFloat())
+            background = look.panel(look.barFill, 26)
             setPadding(dp(18), 0, dp(18), 0)
             elevation = dp(1).toFloat()
             isClickable = true; isFocusable = true
@@ -474,7 +544,7 @@ class HomeActivity : Activity(), Catalog.Listener {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(22), dp(22)))
         bar.addView(TextView(this).apply {
-            text = "Search"; textSize = 16f; setTextColor(look.onSurfaceMuted); setPadding(dp(14), 0, 0, 0)
+            text = "Search"; textSize = 16f; typeface = look.tag; setTextColor(look.onSurfaceMuted); setPadding(dp(14), 0, 0, 0)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(0, -2, 1f))
         return bar
@@ -509,6 +579,7 @@ class HomeActivity : Activity(), Catalog.Listener {
         home?.translationY = -p * dp(48)
         home?.importantForAccessibility = if (p >= 1f) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         lightBars(if (p > 0.5f) !look.dark else look.darkTextOnWallpaper)
+        scene?.alpha = 1f - p
     }
 
     private fun animateDrawer(to: Float, velocity: Float = 0f) {
@@ -701,6 +772,10 @@ class HomeActivity : Activity(), Catalog.Listener {
         }
     }
 
+    fun openNoteCard(from: View?) {
+        if (!HomeLink.openNoteCard(this, from)) toast("NoteCard isn't installed")
+    }
+
     private fun openCalendar() {
         try {
             startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -769,7 +844,64 @@ class HomeActivity : Activity(), Catalog.Listener {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == DefaultHome.REQUEST) { DefaultHome.afterRequest(this); updateNudge() }
+        when (requestCode) {
+            DefaultHome.REQUEST -> { DefaultHome.afterRequest(this); updateNudge() }
+            REQ_BIND -> if (resultCode == RESULT_OK) configureWidget() else dropPendingWidget()
+            REQ_CONFIGURE -> if (resultCode == RESULT_OK) placeWidget() else dropPendingWidget()
+        }
+    }
+
+    // ------------------------------------------------------------------ adding widgets
+
+    /** Adds NoteCard's widget (the cat, your streak, a friend's note waiting…). */
+    fun addNoteCardWidget() {
+        val info = widgets?.providers()?.firstOrNull { it.provider == NOTECARD_WIDGET }
+        if (info == null) { toast("NoteCard isn't installed"); return }
+        if (layout.widgets().any { it.provider == "${NOTECARD_WIDGET.packageName}/${NOTECARD_WIDGET.className}" }) { toast("NoteCard's widget is already on your home screen"); return }
+        addWidget(info)
+    }
+
+    /** Adds a widget: asks Android for permission the first time, then lets the widget set itself up. */
+    fun addWidget(info: AppWidgetProviderInfo) {
+        val host = widgets ?: return
+        dropPendingWidget()
+        val id = Guard.guard("widget id", -1) { host.allocate() }
+        if (id < 0) { toast("Couldn't add that widget"); return }
+        pendingWidget = id; pendingInfo = info
+        val allowed = try { host.manager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null) } catch (e: Exception) { false }
+        if (allowed) { configureWidget(); return }
+        try {
+            startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile), REQ_BIND)
+        } catch (e: Exception) { Guard.note("widget bind", e); dropPendingWidget(); toast("Couldn't add that widget") }
+    }
+
+    private fun configureWidget() {
+        val info = pendingInfo ?: return
+        if (info.configure != null) {
+            val ok = Guard.guard("widget configure", false) { widgets?.configure(this, pendingWidget, REQ_CONFIGURE) == true }
+            if (ok) return
+        }
+        placeWidget()
+    }
+
+    private fun placeWidget() {
+        val host = widgets ?: return
+        val info = pendingInfo ?: return
+        val id = pendingWidget
+        pendingWidget = -1; pendingInfo = null
+        val page = workspace?.pageView(0)
+        val (w, h) = host.spans(info, page?.cellW ?: dp(90), page?.cellH ?: dp(110), layout.cols, layout.rows)
+        val item = layout.addWidget(id, "${info.provider.packageName}/${info.provider.className}", w, h, fromPage = workspace?.page ?: 0)
+        Home.changed()
+        layout.where(item.id)?.let { (it as? dev.ethan.notecard.home.model.Where.Grid)?.let { g -> root.post { workspace?.snapTo(g.page) } } }
+    }
+
+    private fun dropPendingWidget() {
+        if (pendingWidget >= 0) widgets?.delete(pendingWidget)
+        pendingWidget = -1; pendingInfo = null
     }
 
     // ------------------------------------------------------------------ drag and drop
@@ -907,5 +1039,8 @@ class HomeActivity : Activity(), Catalog.Listener {
 
     companion object {
         const val DOCK_PAGE = -1
+        const val EXTRA_ADD_NOTECARD_WIDGET = "dev.ethan.notecard.home.ADD_NOTECARD_WIDGET"
+        private const val REQ_BIND = 61
+        private const val REQ_CONFIGURE = 62
     }
 }

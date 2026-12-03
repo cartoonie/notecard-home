@@ -35,12 +35,19 @@ class ShortcutItem(override val id: Long, val pkg: String, val shortcutId: Strin
     override fun copy() = ShortcutItem(id, pkg, shortcutId, user, label)
 }
 
+/** A widget: [widgetId] is Android's app widget id, [provider] its "package/class". Widgets sit
+ *  on the grid only (never in the dock or a folder) and can span several cells. */
+class WidgetItem(override val id: Long, val widgetId: Int, val provider: String) : Item() {
+    override fun copy() = WidgetItem(id, widgetId, provider)
+    val pkg: String get() = provider.substringBefore('/')
+}
+
 /** A folder. [name] can be empty (an unnamed folder, as on the Pixel). */
 class FolderItem(override val id: Long, var name: String, val items: MutableList<Item>) : Item() {
     override fun copy() = FolderItem(id, name, items.mapTo(ArrayList()) { it.copy() })
 }
 
-/** Where an item sits on the grid. Widgets (milestone 1.5) will use w and h; icons are 1x1. */
+/** Where an item sits on the grid. Widgets use w and h; icons are 1x1. */
 class Placed(val item: Item, var page: Int, var x: Int, var y: Int, var w: Int = 1, var h: Int = 1) {
     fun copy() = Placed(item.copy(), page, x, y, w, h)
     fun covers(p: Int, cx: Int, cy: Int) = p == page && cx >= x && cx < x + w && cy >= y && cy < y + h
@@ -134,6 +141,26 @@ class HomeLayout(val cols: Int = 4, val rows: Int = 5, val dockSize: Int = 4) {
         return it
     }
 
+    /** Adds a widget of w x h cells at the first spot it fits, from [fromPage] on. */
+    fun addWidget(widgetId: Int, provider: String, w: Int, h: Int, fromPage: Int = 0): WidgetItem {
+        val cw = w.coerceIn(1, cols); val ch = h.coerceIn(1, rows)
+        val it = WidgetItem(newId(), widgetId, provider)
+        val spot = firstFree(cw, ch, fromPage)
+        put(it, spot.page, spot.x, spot.y, cw, ch)
+        return it
+    }
+
+    /** Resizes a grid item in place (its top-left corner stays). False if it wouldn't fit. */
+    fun resize(id: Long, w: Int, h: Int): Boolean {
+        val p = placed(id) ?: return false
+        if (!fits(p.page, p.x, p.y, w, h, ignore = id)) return false
+        p.w = w; p.h = h
+        return true
+    }
+
+    /** Every widget in the layout. */
+    fun widgets(): List<WidgetItem> = grid.mapNotNull { it.item as? WidgetItem }
+
     /** Puts a new item (not already in the layout) on the grid. False if the spot isn't free. */
     fun place(item: Item, page: Int, x: Int, y: Int, w: Int = 1, h: Int = 1): Boolean {
         if (item(item.id) != null || page > pages || !fits(page, x, y, w, h)) return false
@@ -144,7 +171,7 @@ class HomeLayout(val cols: Int = 4, val rows: Int = 5, val dockSize: Int = 4) {
 
     /** Puts a new item in an empty dock slot. */
     fun placeInDock(item: Item, slot: Int): Boolean {
-        if (item(item.id) != null || slot !in dock.indices || dock[slot] != null) return false
+        if (item is WidgetItem || item(item.id) != null || slot !in dock.indices || dock[slot] != null) return false
         if (item.id >= nextId) nextId = item.id + 1
         dock[slot] = item
         return true
@@ -175,6 +202,7 @@ class HomeLayout(val cols: Int = 4, val rows: Int = 5, val dockSize: Int = 4) {
         if (slot !in dock.indices) return@tx false
         val old = placed(id)
         if (old != null && (old.w > 1 || old.h > 1)) return@tx false
+        if (item(id) is WidgetItem) return@tx false
         val item = detach(id) ?: return@tx false
         if (dock[slot] != null) return@tx false
         dock[slot] = item
@@ -186,9 +214,10 @@ class HomeLayout(val cols: Int = 4, val rows: Int = 5, val dockSize: Int = 4) {
     fun dropOnto(id: Long, targetId: Long, folderName: String = ""): Boolean = tx {
         if (id == targetId) return@tx false
         val dragged = item(id) ?: return@tx false
-        if (dragged is FolderItem) return@tx false
+        if (dragged is FolderItem || dragged is WidgetItem) return@tx false
         if (placed(id)?.let { it.w > 1 || it.h > 1 } == true) return@tx false
         val before = item(targetId) ?: return@tx false
+        if (before is WidgetItem) return@tx false
         if (before is FolderItem && before.items.any { it.id == id }) return@tx false
         detach(id) ?: return@tx false
         when (val target = item(targetId)) {
@@ -205,10 +234,10 @@ class HomeLayout(val cols: Int = 4, val rows: Int = 5, val dockSize: Int = 4) {
     /** Drops a new item (say, an app dragged in from the drawer) onto [targetId], the same way
      *  [dropOnto] does for an item that's already on the home screen. */
     fun addOnto(item: Item, targetId: Long, folderName: String = ""): Boolean = tx {
-        if (item is FolderItem || item(item.id) != null) return@tx false
+        if (item is FolderItem || item is WidgetItem || item(item.id) != null) return@tx false
         if (item.id >= nextId) nextId = item.id + 1
         when (val target = item(targetId)) {
-            null -> false
+            null, is WidgetItem -> false
             is FolderItem -> { target.items.add(item); true }
             else -> {
                 if (where(targetId) is Where.InFolder) return@tx false
@@ -232,7 +261,8 @@ class HomeLayout(val cols: Int = 4, val rows: Int = 5, val dockSize: Int = 4) {
     /** Removes every icon and shortcut of an uninstalled package (for one profile). Returns how many. */
     fun removePackage(pkg: String, user: Long): Int {
         val ids = everything().filter {
-            (it is AppItem && it.app.pkg == pkg && it.app.user == user) || (it is ShortcutItem && it.pkg == pkg && it.user == user)
+            (it is AppItem && it.app.pkg == pkg && it.app.user == user) || (it is ShortcutItem && it.pkg == pkg && it.user == user) ||
+                (it is WidgetItem && it.pkg == pkg && user == 0L)
         }.map { it.id }
         var n = 0
         for (id in ids) if (remove(id)) n++
@@ -252,7 +282,7 @@ class HomeLayout(val cols: Int = 4, val rows: Int = 5, val dockSize: Int = 4) {
             is AppItem -> it.label = n?.takeIf { s -> s.isNotEmpty() }
             is ShortcutItem -> { if (n.isNullOrEmpty()) return false; it.label = n }
             is FolderItem -> it.name = n ?: ""
-            null -> return false
+            is WidgetItem, null -> return false
         }
         return true
     }
@@ -277,13 +307,13 @@ class HomeLayout(val cols: Int = 4, val rows: Int = 5, val dockSize: Int = 4) {
             val it = f.items.iterator()
             while (it.hasNext()) {
                 val x = it.next()
-                if (x is FolderItem || !seen.add(x.id)) { it.remove(); fixes++ }
+                if (x is FolderItem || x is WidgetItem || !seen.add(x.id)) { it.remove(); fixes++ }
             }
         }
         // Dock first (it's the most visible), then the grid in reading order.
         for (i in dock.indices) {
             val d = dock[i] ?: continue
-            if (!seen.add(d.id)) { dock[i] = null; fixes++; continue }
+            if (d is WidgetItem || !seen.add(d.id)) { dock[i] = null; fixes++; continue }
             if (d is FolderItem) cleanFolder(d)
         }
         val keep = ArrayList<Placed>()

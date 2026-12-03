@@ -49,6 +49,7 @@ class IconView(private val a: HomeActivity, private val onWallpaper: Boolean) : 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = a.dpf(12.5f)
+        typeface = a.look.tag
         color = if (onWallpaper) a.look.homeText else a.look.onSurface
         if (onWallpaper && a.look.homeShadow != 0) setShadowLayer(a.dpf(2.5f), 0f, a.dpf(0.8f), a.look.homeShadow)
     }

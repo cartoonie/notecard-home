@@ -44,7 +44,7 @@ class LayoutCodecTest {
 
     @Test fun skipsUnknownItemTypesFromNewerVersions() {
         val t = """{"format":"notecard-home-layout","v":2,"cols":4,"rows":5,"pages":1,"next":5,
-            "grid":[{"p":0,"x":0,"y":0,"w":2,"h":2,"item":{"t":"widget","id":1,"provider":"x"}},
+            "grid":[{"p":0,"x":0,"y":0,"w":2,"h":2,"item":{"t":"sticker","id":1,"art":"x"}},
                     {"p":0,"x":2,"y":0,"item":{"t":"app","id":2,"pkg":"p","cls":"p.M","user":0}}],
             "dock":[null,null,null,null],"future":{"anything":true}}"""
         val l = LayoutCodec.decode(t)
@@ -68,6 +68,29 @@ class LayoutCodecTest {
         assertEquals(Where.Grid(1, 1, 1), l.where(10))
         assertTrue(l.nextId > 10)
         assertNull(l.item(9))
+    }
+
+    @Test fun widgetsRoundTrip() {
+        val l = HomeLayout()
+        val w = l.addWidget(42, "dev.ethan.notecard/dev.ethan.notecard.CatWidget", 4, 2)
+        val back = LayoutCodec.decode(LayoutCodec.encode(l))
+        val bw = back.widgets().single()
+        assertEquals(42, bw.widgetId)
+        assertEquals("dev.ethan.notecard", bw.pkg)
+        val p = back.placed(w.id)!!
+        assertEquals(4, p.w); assertEquals(2, p.h)
+    }
+
+    @Test fun widgetsInTheDockOrAFolderAreDropped() {
+        val t = """{"format":"notecard-home-layout","v":1,
+            "grid":[{"p":0,"x":0,"y":0,"item":{"t":"folder","id":1,"name":"f","items":[
+                {"t":"app","id":2,"pkg":"a","cls":"a.M"},{"t":"app","id":3,"pkg":"b","cls":"b.M"},
+                {"t":"widget","id":4,"wid":9,"provider":"p/q"}]}}],
+            "dock":[{"t":"widget","id":5,"wid":10,"provider":"p/q"}]}"""
+        val l = LayoutCodec.decode(t)
+        assertTrue(l.widgets().isEmpty())
+        assertNull(l.dock[0])
+        assertEquals(listOf(2L, 3L), l.folders().single().items.map { it.id })
     }
 
     @Test fun nestedFoldersInAFileAreDropped() {

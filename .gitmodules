@@ -1,0 +1,3 @@
+[submodule "notecard"]
+	path = notecard
+	url = https://github.com/cartoonie/notecard
