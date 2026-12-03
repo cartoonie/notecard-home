@@ -74,12 +74,17 @@ either ask NoteCard to seal them through the bridge, or open NoteCard for that s
 
 ## Order of work
 
-1. Done: the Pixel-style basics (grid, dock, drawer, folders, menus, drag and drop, Brave search,
-   layout backups), NoteCard's themes and art built straight from the NoteCard repo (git
+1. **Done:** the Pixel-style basics (grid, dock, drawer, folders, menus, drag and drop, Brave
+   search, layout backups), NoteCard's themes and art built straight from the NoteCard repo (git
    submodule), and widgets including NoteCard's.
-2. The NoteCard page: the full-body cat, stats, the card cat, reader mode while it's showing.
-3. The NoteCard bridge (theme, achievements, card names, stats, card cat).
-4. Cards opening right on the page (NoteCard's screens hosted in the launcher) and auto-lock.
-5. Gestures, notification dots, themed icons and icon packs, search commands and note titles.
+2. **Done:** the NoteCard page with the full-body cat (drawn and dressed per theme), stats, the card
+   cat and a friend's note waiting; reader mode only while it shows (a tapped card opens in the
+   NoteCard app for now); swipe down for notifications; no nags, no auto-adding apps.
+3. **Done, waiting to merge:** NoteCard's home bridge (cartoonie/notecard PR #22): the shared theme
+   and the stats. Still to add: writing achievements, card names and the card cat back.
+4. Cards opening right on the page (NoteCard's screens hosted in the launcher), auto-lock, and the
+   bridge writing shared data back.
+5. Notification dots, themed icons and icon packs, search commands and note titles.
 6. The Riced, Old School and Aero layouts, theme-specific tops, themed settings.
-7. Battery-saver stillness, the manual checklist on a real phone, then the one big release.
+7. Battery-saver stillness everywhere, the manual checklist on a real phone, then the one big
+   release.
