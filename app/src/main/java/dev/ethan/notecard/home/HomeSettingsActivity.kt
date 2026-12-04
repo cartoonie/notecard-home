@@ -1,23 +1,45 @@
 package dev.ethan.notecard.home
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.Intent
-import android.graphics.Typeface
+import android.graphics.Color
 import android.os.Bundle
 import android.provider.Settings
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
 import android.view.Gravity
-import android.widget.EditText
+import android.view.View
+import android.view.WindowInsets
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
-import android.widget.TextView
 import android.widget.Toast
+import dev.ethan.notecard.Btn
+import dev.ethan.notecard.C
+import dev.ethan.notecard.Field
 import dev.ethan.notecard.HomeLink
+import dev.ethan.notecard.R
+import dev.ethan.notecard.Sheet
+import dev.ethan.notecard.Snack
+import dev.ethan.notecard.T
+import dev.ethan.notecard.buzz
+import dev.ethan.notecard.caption
+import dev.ethan.notecard.col
+import dev.ethan.notecard.hairline
+import dev.ethan.notecard.icon
+import dev.ethan.notecard.iconBtn
+import dev.ethan.notecard.label
+import dev.ethan.notecard.lin
+import dev.ethan.notecard.lpm
+import dev.ethan.notecard.onTap
+import dev.ethan.notecard.oval
+import dev.ethan.notecard.ripple
+import dev.ethan.notecard.row
+import dev.ethan.notecard.screenTitle
+import dev.ethan.notecard.shape
+import dev.ethan.notecard.themedSwitch
+import dev.ethan.notecard.tv
+import dev.ethan.notecard.asButton
 import dev.ethan.notecard.home.model.AppItem
 import dev.ethan.notecard.home.model.HomeLayout
 import dev.ethan.notecard.home.model.LayoutCodec
@@ -58,120 +80,259 @@ object DefaultHome {
 }
 
 /**
- * Home settings. Also what opens if you tap "NoteCard Home" in another launcher's app drawer, so
- * the first thing here is making it your home app.
+ * Home settings, in NoteCard's own style: the same header, grouped panels, rows with an icon,
+ * switches and bottom sheets as NoteCard's Settings tab, in the current theme.
+ * Also what opens if you tap "NoteCard Home" in another launcher.
  */
 class HomeSettingsActivity : Activity() {
     private lateinit var look: Look
-    private lateinit var list: LinearLayout
+    private lateinit var host: FrameLayout
+    private lateinit var content: LinearLayout
+    private lateinit var snack: Snack
     private val store get() = Home.store
+    private var linked = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Home.init(this)
         look = Look(this)
-        title = "Home settings"
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(32)) }
-        setContentView(ScrollView(this).apply { addView(list); setBackgroundColor(look.surface) })
+        window.setDecorFitsSystemWindows(false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        window.insetsController?.setSystemBarsAppearance(
+            if (C.light) android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0,
+            android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+
+        host = FrameLayout(this)
+        host.background = look.ground() ?: android.graphics.drawable.ColorDrawable(C.BG)
+        look.scene()?.let { sc -> sc.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO; host.addView(sc, FrameLayout.LayoutParams(-1, -1)) }
+        content = col().apply { setPadding(dp(T.SIDE), 0, dp(T.SIDE), dp(32)) }
+        val scroll = ScrollView(this).apply { addView(content); isVerticalScrollBarEnabled = false; clipToPadding = false }
+        host.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        host.setOnApplyWindowInsetsListener { _, ins ->
+            val s = ins.getInsets(WindowInsets.Type.systemBars())
+            scroll.setPadding(0, s.top, 0, s.bottom)
+            ins
+        }
+        setContentView(host)
+        snack = Snack(host)
         if (!Home.catalog.loaded) Home.catalog.refresh()
     }
 
     override fun onResume() {
         super.onResume()
+        // Recreate if the theme changed meanwhile (here or in NoteCard).
+        if (look.theme != HomeLink.theme(this)) { recreate(); return }
         build()
+        Thread {
+            val l = HomeLink.noteCardInstalled(this) && HomeLink.linked(this)
+            if (HomeLink.sync(this)) runOnUiThread { recreate() }
+            else if (l != linked) runOnUiThread { linked = l; build() }
+        }.start()
     }
 
+    // ------------------------------------------------------------------ the screen
+
     private fun build() {
-        list.removeAllViews()
+        content.removeAllViews()
         Guard.guard("settings", Unit) {
-            // Home app.
-            section("Home app")
-            if (DefaultHome.isDefault(this)) note("NoteCard Home is your home app.")
-            else {
-                note("Make NoteCard Home the app you see when you press home. You can switch back any time in Settings → Apps → Default apps.")
-                button("Make it my home app") { DefaultHome.request(this) }
-            }
-            button("Go to the home screen") {
-                startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
+            val head = row()
+            head.addView(iconBtn(R.drawable.ic_back, "Back", C.TEXT) { finish() })
+            head.addView(screenTitle("home settings").apply { textSize = 24f }, lin(0, -2, 1f))
+            content.addView(head, lpm(8, 16))
 
-            // NoteCard.
-            section("NoteCard")
             val installed = HomeLink.noteCardInstalled(this)
-            val linked = installed && HomeLink.linked(this)
-            note(when {
-                linked -> "Linked to NoteCard. The theme is shared: change it here or in NoteCard and both follow."
-                installed -> "NoteCard is installed, but this version can't share its theme yet. Update NoteCard and they'll link up. Until then the launcher keeps its own theme."
-                else -> "NoteCard isn't installed. The launcher still wears NoteCard's themes."
-            })
-            button("Theme: ${look.themeName}") { themePicker() }
-            if (look.hasScene) switch("Show ${look.themeName}'s scene on the home screen", store.sceneOnHome(look.theme)) { store.setSceneOnHome(look.theme, it) }
-            if (installed) {
-                button("Add NoteCard's widget to the home screen") {
-                    startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(HomeActivity.EXTRA_ADD_NOTECARD_WIDGET, true))
+            group("NoteCard") {
+                item(R.drawable.ic_cat, when {
+                    linked -> "Linked with NoteCard"
+                    installed -> "Update NoteCard to link up"
+                    else -> "NoteCard isn't installed"
+                }, if (linked) C.TEXT else C.TEXT_MUTED, onClick = null)
+                val dots = row()
+                dots.addView(caption(look.themeName), lin(-2, -2).apply { setMargins(0, 0, dp(8), 0) })
+                dots.addView(View(this@HomeSettingsActivity).apply { background = oval(C.GEM) }, lin(dp(12), dp(12)).apply { setMargins(0, 0, dp(4), 0) })
+                dots.addView(View(this@HomeSettingsActivity).apply { background = oval(C.AMBER) }, lin(dp(12), dp(12)))
+                chevron(R.drawable.ic_paw, "Theme", dots) { themeSheet() }
+                if (look.hasScene) switch(R.drawable.ic_sparkle, "${look.themeName} scene on the home screen", store.sceneOnHome(look.theme)) { on ->
+                    store.setSceneOnHome(look.theme, on)
+                    snack.show(if (on) "The scene's back on the home screen." else "Just your wallpaper now.")
                 }
-                button("Open NoteCard") { HomeLink.openNoteCard(this) }
+                chevron(R.drawable.ic_lock, "Lock the card", caption(lockLabel(store.lockMinutes))) { lockSheet() }
+                if (installed) {
+                    chevron(R.drawable.ic_plus, "Add NoteCard's widget") {
+                        startActivity(Intent(this@HomeSettingsActivity, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            .putExtra(HomeActivity.EXTRA_ADD_NOTECARD_WIDGET, true))
+                    }
+                    chevron(R.drawable.ic_notes, "Open the NoteCard app") { HomeLink.openNoteCard(this@HomeSettingsActivity) }
+                }
             }
 
-            // Glance.
-            section("At the top")
-            switch("Show the date", store.showDate) { store.showDate = it }
-            label("City next to the date (leave blank to hide it)")
-            list.addView(EditText(this).apply {
-                setText(store.city); hint = "For example Jamestown"
-                isSingleLine = true; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-                setTextColor(look.onSurface); setHintTextColor(look.onSurfaceMuted)
-                addTextChangedListener(object : TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) {}
-                    override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
-                    override fun afterTextChanged(s: Editable?) { store.city = s?.toString().orEmpty() }
-                })
-            }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(20), 0, dp(20), dp(8)) })
-            note("Weather isn't shown: NoteCard Home never goes online.")
+            group("Home app") {
+                if (DefaultHome.isDefault(this@HomeSettingsActivity)) item(R.drawable.ic_check, "NoteCard Home is your home app", onClick = null)
+                else chevron(R.drawable.ic_apps, "Make NoteCard Home your home app") { DefaultHome.request(this@HomeSettingsActivity) }
+                chevron(R.drawable.ic_enter, "Go to the home screen") {
+                    startActivity(Intent(this@HomeSettingsActivity, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
 
-            // Home screen.
-            section("Home screen")
-            switch("Add new apps to the home screen", store.addNewApps) { store.addNewApps = it }
+            group("Home screen") {
+                switch(R.drawable.ic_eye, "Show the date at the top", store.showDate) { store.showDate = it }
+                chevron(R.drawable.ic_pencil, "City next to the date", caption(store.city.ifEmpty { "None" })) { citySheet() }
+                switch(R.drawable.ic_plus, "Put new apps on the home screen", store.addNewApps) { store.addNewApps = it }
+            }
 
-            // Search.
-            section("Search")
-            note("Search opens Brave Search in the Brave browser.")
-            switch("If Brave isn't installed, use my default browser without asking", store.alwaysDefaultBrowser) { store.alwaysDefaultBrowser = it }
-            button("Clear the suggested apps") { store.forgetUsage(); toast("Suggestions cleared") }
+            group("Search") {
+                switch(R.drawable.ic_search, "Use my browser when Brave isn't installed", store.alwaysDefaultBrowser) { store.alwaysDefaultBrowser = it }
+                chevron(R.drawable.ic_refresh, "Clear the suggested apps") { store.forgetUsage(); snack.show("Suggestions cleared.") }
+            }
 
-            // Layout.
-            section("Layout")
-            note("Your layout is kept on this phone and backed up automatically whenever NoteCard Home updates.")
-            button("Export layout to a file") { export() }
-            button("Import layout from a file") { import() }
-            button("Restore a backup") { restorePicker() }
-            button("Start over") { startOver() }
+            group("Layout") {
+                chevron(R.drawable.ic_copy, "Export to a file") { export() }
+                chevron(R.drawable.ic_enter, "Import from a file") { import() }
+                chevron(R.drawable.ic_repeat, "Restore a backup", caption("${store.backups().size}")) { restoreSheet() }
+                chevron(R.drawable.ic_trash, "Start over", C.RED) { startOverSheet() }
+            }
 
-            // Problems.
             val problems = Guard.problems()
-            if (problems.isNotEmpty()) {
-                section("Recent problems")
-                note("These didn't stop the home screen, but if something looks wrong they help explain why.")
-                for (p in problems.take(8)) note(p, mono = true)
+            if (problems.isNotEmpty()) group("Recent problems") {
+                for (p in problems.take(6)) item(R.drawable.ic_warn, p, C.TEXT_MUTED, onClick = null)
             }
 
-            section("About")
             val (code, name) = Home.versionOf(this)
-            note("NoteCard Home $name (build $code). Offline: no internet permission, no accounts, no analytics.")
+            content.addView(caption("NoteCard Home $name · build $code · offline").apply {
+                gravity = Gravity.CENTER; typeface = android.graphics.Typeface.MONOSPACE
+            }, lpm(4, 8))
         }
     }
 
-    private fun themePicker() {
-        val names = HomeLink.themeNames().mapIndexed { i, n -> if (i == look.theme) "$n  (now)" else n }.toTypedArray()
-        AlertDialog.Builder(this, dialogTheme())
-            .setTitle("Theme")
-            .setItems(names) { _, i ->
-                val both = HomeLink.setTheme(this, i)
-                toast(if (both) "NoteCard changed too" else "Theme changed")
-                recreate()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+    // ------------------------------------------------------------------ rows, NoteCard's way
+
+    private inner class Group { val rows = ArrayList<View>() }
+
+    private fun group(t: String, build: Group.() -> Unit) {
+        val g = Group()
+        g.build()
+        content.addView(label(t), lpm(6, 8))
+        val c = col()
+        c.background = shape(C.SURFACE, T.R_CARD, C.HAIRLINE, 1)
+        c.clipToOutline = true
+        g.rows.forEachIndexed { i, v ->
+            if (i > 0) c.addView(hairline(56))
+            c.addView(v, lin(-1, -2))
+        }
+        content.addView(c, lpm(0, 16))
+    }
+
+    private fun Group.item(ic: Int, t: String, color: Int = C.TEXT, trailing: View? = null, onClick: (() -> Unit)?): LinearLayout {
+        val r = row()
+        r.minimumHeight = dp(56)
+        r.setPadding(dp(16), dp(8), dp(12), dp(8))
+        r.background = ripple(null, 0)
+        r.addView(icon(ic, 24, if (color == C.TEXT) C.GEM else color), lin(dp(24), dp(24)).apply { setMargins(0, 0, dp(16), 0) })
+        r.addView(tv(t, T.BODY_SP, color), lin(0, -2, 1f))
+        if (trailing != null) r.addView(trailing)
+        if (onClick != null) { r.asButton(); r.onTap { onClick() } }
+        rows.add(r)
+        return r
+    }
+
+    private fun Group.chevron(ic: Int, t: String, value: View? = null, onClick: () -> Unit) = chevron(ic, t, C.TEXT, value, onClick)
+
+    private fun Group.chevron(ic: Int, t: String, color: Int, value: View? = null, onClick: () -> Unit) {
+        val tr = row()
+        if (value != null) tr.addView(value)
+        tr.addView(icon(R.drawable.ic_chevron, 18, C.MUTED), lin(dp(18), dp(18)).apply { setMargins(dp(6), 0, 0, 0) })
+        item(ic, t, color, tr, onClick)
+    }
+
+    private fun Group.switch(ic: Int, t: String, on: Boolean, f: (Boolean) -> Unit) {
+        val sw: Switch = themedSwitch(on)
+        sw.contentDescription = t
+        sw.setOnCheckedChangeListener { v, c -> v.buzz(); f(c) }
+        val r = item(ic, t, trailing = sw, onClick = null)
+        r.setOnClickListener { sw.toggle() }
+    }
+
+    private fun dp(n: Int) = Math.round(n * resources.displayMetrics.density)
+
+    // ------------------------------------------------------------------ sheets
+
+    /** A bottom sheet with a title and a list of choices, like NoteCard's. */
+    private fun choices(title: String, items: List<String>, current: Int, pick: (Int) -> Unit) {
+        val s = Sheet(this, false)
+        s.add(tv(title, T.CARD_TITLE_SP, C.TEXT, bold = true), 0, 8)
+        val list = col()
+        items.forEachIndexed { i, t ->
+            val r = row()
+            r.minimumHeight = dp(52)
+            r.setPadding(dp(8), 0, dp(8), 0)
+            r.background = ripple(null, T.R_SMALL)
+            r.addView(tv(t, T.BODY_SP, if (i == current) C.GEM else C.TEXT, medium = i == current), lin(0, -2, 1f))
+            if (i == current) r.addView(icon(R.drawable.ic_check, 20, C.GEM), lin(dp(20), dp(20)))
+            r.asButton(t)
+            r.onTap { s.dismiss(); pick(i) }
+            list.addView(r, lin(-1, -2))
+        }
+        s.add(list)
+        s.show()
+    }
+
+    private fun themeSheet() {
+        choices("Theme", HomeLink.themeNames(), look.theme) { i ->
+            if (i == look.theme) return@choices
+            val both = HomeLink.setTheme(this, i)
+            Toast.makeText(this, if (both) "NoteCard changed too." else "Theme changed.", Toast.LENGTH_SHORT).show()
+            recreate()
+        }
+    }
+
+    private val lockChoices = listOf(1, 2, 5, 10, 30, 0)
+    private fun lockLabel(m: Int) = when (m) { 0 -> "Never"; 1 -> "1 min"; else -> "$m min" }
+
+    private fun lockSheet() {
+        choices("Lock the card after the screen's been off for", lockChoices.map { lockLabel(it) }, lockChoices.indexOf(store.lockMinutes)) { i ->
+            store.lockMinutes = lockChoices[i]
+            build()
+        }
+    }
+
+    private fun citySheet() {
+        val s = Sheet(this, false)
+        s.add(tv("City next to the date", T.CARD_TITLE_SP, C.TEXT, bold = true), 0, 4)
+        s.add(caption("Leave it empty to hide it. There's no weather: NoteCard Home never goes online."), 0, 12)
+        val f = Field(this, "For example Jamestown")
+        f.edit.setText(store.city)
+        s.add(f, 0, 12)
+        s.add(Btn(this, "Save").tap { store.city = f.value; s.dismiss(); build() })
+        s.show()
+        s.focus(f.edit)
+    }
+
+    private fun restoreSheet() {
+        val files = store.backups()
+        if (files.isEmpty()) { snack.show("No backups yet. One is made every time NoteCard Home updates."); return }
+        val fmt = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+        val names = files.map { f ->
+            val why = f.name.removePrefix("layout-").removeSuffix(".json").split('-').drop(2).joinToString(" ").ifEmpty { "backup" }
+            "${fmt.format(Date(f.lastModified()))} · $why"
+        }
+        choices("Restore a backup", names, -1) { i ->
+            try { apply(store.readBackup(files[i]), "before-restore", "Backup restored.") }
+            catch (e: Exception) { Guard.note("restore", e); snack.show("That backup couldn't be read.", error = true) }
+        }
+    }
+
+    private fun startOverSheet() {
+        val s = Sheet(this, false)
+        s.add(tv("Start over?", T.CARD_TITLE_SP, C.TEXT, bold = true), 0, 4)
+        s.add(caption("The home screen goes back to day one. Your layout is backed up first, so you can restore it."), 0, 16)
+        s.add(Btn(this, "Start over", Btn.DANGER).tap {
+            s.dismiss()
+            Home.startOver()
+            startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }, 0, 8)
+        s.add(Btn(this, "Keep it", Btn.QUIET).tap { s.dismiss() })
+        s.show()
     }
 
     // ------------------------------------------------------------------ layout files
@@ -181,14 +342,14 @@ class HomeSettingsActivity : Activity() {
         try {
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/json").putExtra(Intent.EXTRA_TITLE, name), EXPORT)
-        } catch (e: Exception) { toast("No file picker found") }
+        } catch (e: Exception) { snack.show("No file picker found.", error = true) }
     }
 
     private fun import() {
         try {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "application/octet-stream")), IMPORT)
-        } catch (e: Exception) { toast("No file picker found") }
+        } catch (e: Exception) { snack.show("No file picker found.", error = true) }
     }
 
     @Deprecated("Activity results, the framework way (no AndroidX).")
@@ -200,110 +361,31 @@ class HomeSettingsActivity : Activity() {
         when (requestCode) {
             EXPORT -> try {
                 contentResolver.openOutputStream(uri, "wt")?.use { it.write(Home.encode().toByteArray(Charsets.UTF_8)) }
-                toast("Layout exported")
-            } catch (e: Exception) { Guard.note("export", e); toast("Couldn't write that file") }
+                snack.show("Layout exported.")
+            } catch (e: Exception) { Guard.note("export", e); snack.show("Couldn't write that file.", error = true) }
             IMPORT -> try {
                 val text = contentResolver.openInputStream(uri)?.use { s ->
                     val bytes = s.readBytes()
                     if (bytes.size > 2_000_000) throw IllegalArgumentException("too big")
                     String(bytes, Charsets.UTF_8)
                 } ?: return
-                val l = LayoutCodec.decode(text)
-                apply(l, "before-import", "Layout imported")
-            } catch (e: LayoutCodec.BadLayout) { toast("That isn't a NoteCard Home layout file") }
-            catch (e: Exception) { Guard.note("import", e); toast("Couldn't read that file") }
+                apply(LayoutCodec.decode(text), "before-import", "Layout imported.")
+            } catch (e: LayoutCodec.BadLayout) { snack.show("That isn't a NoteCard Home layout file.", error = true) }
+            catch (e: Exception) { Guard.note("import", e); snack.show("Couldn't read that file.", error = true) }
         }
     }
 
-    /** Puts a layout in place (backing up the current one), then mentions apps it has that this phone doesn't. */
+    /** Puts a layout in place (backing up the current one), and offers to drop apps this phone doesn't have. */
     private fun apply(l: HomeLayout, why: String, done: String) {
         Home.replace(l, why)
         val missing = if (Home.catalog.loaded) Home.layout.everything().filterIsInstance<AppItem>().filter { Home.catalog.find(it.app) == null } else emptyList()
-        if (missing.isEmpty()) { toast(done); return }
-        AlertDialog.Builder(this, dialogTheme())
-            .setTitle(done)
-            .setMessage("${missing.size} of its apps aren't on this phone. Their icons show as unavailable until you install them.")
-            .setPositiveButton("Keep them", null)
-            .setNegativeButton("Remove them") { _, _ ->
-                for (m in missing) Home.layout.remove(m.id)
-                Home.layout.compact()
-                Home.changed()
-            }
-            .show()
+        if (missing.isEmpty()) { snack.show(done); return }
+        snack.show("$done ${missing.size} of its apps aren't on this phone.", action = "Remove them") {
+            for (m in missing) Home.layout.remove(m.id)
+            Home.layout.compact()
+            Home.changed()
+        }
     }
-
-    private fun restorePicker() {
-        val files = store.backups()
-        if (files.isEmpty()) { toast("No backups yet"); return }
-        val fmt = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-        val names = files.map { f ->
-            val why = f.name.removePrefix("layout-").removeSuffix(".json").split('-').drop(2).joinToString(" ").ifEmpty { "backup" }
-            "${fmt.format(Date(f.lastModified()))}  ·  $why"
-        }.toTypedArray()
-        AlertDialog.Builder(this, dialogTheme())
-            .setTitle("Restore a backup")
-            .setItems(names) { _, i ->
-                try { apply(store.readBackup(files[i]), "before-restore", "Backup restored") }
-                catch (e: Exception) { Guard.note("restore", e); toast("That backup couldn't be read") }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun startOver() {
-        AlertDialog.Builder(this, dialogTheme())
-            .setTitle("Start over?")
-            .setMessage("The home screen goes back to how it was on day one. Your current layout is backed up first, so you can restore it.")
-            .setPositiveButton("Start over") { _, _ ->
-                Home.startOver()
-                startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    // ------------------------------------------------------------------ rows
-
-    private fun section(t: String) = list.addView(TextView(this).apply {
-        text = t; textSize = 14f; setTextColor(look.accent)
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setPadding(dp(20), dp(24), dp(20), dp(6))
-        isFocusable = false
-        isAccessibilityHeading = true
-    })
-
-    private fun label(t: String) = list.addView(TextView(this).apply {
-        text = t; textSize = 14f; setTextColor(look.onSurfaceMuted); setPadding(dp(20), dp(8), dp(20), 0)
-    })
-
-    private fun note(t: String, mono: Boolean = false) = list.addView(TextView(this).apply {
-        text = t; textSize = if (mono) 12f else 14f; setTextColor(look.onSurfaceMuted)
-        if (mono) typeface = Typeface.MONOSPACE
-        setPadding(dp(20), dp(4), dp(20), dp(4))
-    })
-
-    private fun button(t: String, go: () -> Unit) = list.addView(TextView(this).apply {
-        text = t; textSize = 16f; setTextColor(look.onSurface)
-        gravity = Gravity.CENTER_VERTICAL
-        minHeight = dp(52)
-        setPadding(dp(20), 0, dp(20), 0)
-        background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Look.withAlpha(look.onSurface, 0.12f)), null, android.graphics.drawable.ColorDrawable(-1))
-        isClickable = true; isFocusable = true
-        setOnClickListener { go() }
-    })
-
-    @Suppress("DEPRECATION")
-    private fun switch(t: String, on: Boolean, set: (Boolean) -> Unit) = list.addView(Switch(this).apply {
-        text = t; textSize = 16f; setTextColor(look.onSurface)
-        isChecked = on
-        minHeight = dp(56)
-        setPadding(dp(20), 0, dp(20), 0)
-        setOnCheckedChangeListener { _, v -> set(v) }
-    })
-
-    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
-
-    private fun dialogTheme(): Int = if (look.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
 
     private companion object {
         const val EXPORT = 51

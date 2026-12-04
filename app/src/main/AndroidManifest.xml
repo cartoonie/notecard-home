@@ -80,7 +80,9 @@
         <activity
             android:name=".HomeSettingsActivity"
             android:exported="true"
-            android:label="NoteCard Home">
+            android:label="NoteCard Home"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
