@@ -19,8 +19,8 @@ import java.util.concurrent.Executors
  *
  * The cat lives here, with your stats, the card cat (if you adopted one) and a friend's note
  * waiting. While this page is showing the launcher reads cards (reader mode), so tap-to-pay still
- * works everywhere else. Hold a card to the phone and the cat perks up. For now the card then
- * opens in the NoteCard app; opening it right here on the page comes next (see docs/PLAN.md).
+ * works everywhere else. Hold a card to the phone and the cat perks up, then NoteCard's own
+ * screens open right over the page (NotesHere), in the same theme.
  */
 @SuppressLint("ViewConstructor")
 class NoteCardPage(private val a: HomeActivity) : FrameLayout(a) {
@@ -51,7 +51,7 @@ class NoteCardPage(private val a: HomeActivity) : FrameLayout(a) {
             isAccessibilityHeading = true
         }
         head.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-        head.addView(a.textButton("Open app") { a.openNoteCard(this) })
+        head.addView(a.textButton("Open") { dev.ethan.notecard.NotesHere.open(a, null, null) })
         col.addView(head)
         sub = TextView(a).apply {
             textSize = 14f; typeface = a.look.tag; setTextColor(Look.withAlpha(a.look.homeText, 0.8f))
@@ -74,7 +74,7 @@ class NoteCardPage(private val a: HomeActivity) : FrameLayout(a) {
                 setCompoundDrawablesRelativeWithIntrinsicBounds(pill.icon, 0, 0, 0)
                 compoundDrawablePadding = a.dp(10)
                 compoundDrawablesRelative[0]?.setTint(a.look.accent)
-                setOnClickListener { a.openNoteCard(this) }
+                setOnClickListener { dev.ethan.notecard.NotesHere.open(a, null, null) }
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.dp(10) })
         }
         // The cat's stage fills the rest.

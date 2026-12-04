@@ -41,6 +41,10 @@ object Home {
         if (ctx != null) return
         ctx = c.applicationContext
         Guard.init(app)
+        // NoteCard's own screens on the NoteCard page: shared data, hand-overs and auto-lock.
+        dev.ethan.notecard.NotesHere.init(app)
+        dev.ethan.notecard.NotesHere.lockMinutes = { store.lockMinutes }
+        dev.ethan.notecard.NotesHere.onCrash = { Guard.crashed(it) }
         val (code, name) = versionOf(app)
         store.backupForVersion(code, name)
         val loaded = Guard.guard("load layout", null) { store.load() }

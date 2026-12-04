@@ -61,7 +61,7 @@ object Guard {
     /** A view built by [f], or a small empty placeholder if building it fails. */
     inline fun view(c: Context, what: String, f: () -> View): View = guard(what, null) { f() } ?: View(c)
 
-    private fun crashed(e: Throwable) {
+    fun crashed(e: Throwable) {
         val p = prefs ?: return
         val now = System.currentTimeMillis()
         val started = p.getLong("started", 0L)

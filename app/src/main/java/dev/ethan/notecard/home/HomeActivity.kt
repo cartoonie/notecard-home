@@ -815,7 +815,7 @@ class HomeActivity : Activity(), Catalog.Listener {
         val msg = try { android.nfc.tech.Ndef.get(tag)?.cachedNdefMessage } catch (e: Exception) { null }
         runOnUiThread {
             noteCardPage?.cat?.happy()
-            if (!HomeLink.openCard(this, tag, msg)) toast("NoteCard isn't installed")
+            dev.ethan.notecard.NotesHere.open(this, tag, msg)
         }
     }
 

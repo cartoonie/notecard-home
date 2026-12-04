@@ -58,6 +58,11 @@ object HomeLink {
         return true
     }
 
+    /** Remembers [i] as the launcher's theme without telling NoteCard (it already knows). */
+    fun rememberTheme(c: Context, i: Int) {
+        c.getSharedPreferences(LOCAL, Context.MODE_PRIVATE).edit().putInt("theme", i.coerceIn(0, C.THEMES.lastIndex)).apply()
+    }
+
     /** Picks a theme in the launcher: NoteCard follows too, if it can. */
     fun setTheme(c: Context, i: Int): Boolean {
         val t = i.coerceIn(0, C.THEMES.lastIndex)

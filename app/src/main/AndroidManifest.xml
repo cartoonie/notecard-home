@@ -93,6 +93,26 @@
             </intent-filter>
         </activity>
 
+        <!-- NoteCard's own screens, opened from the NoteCard page (see NotesHere). Its own task so
+             it can sit over the home screen; not exported, and no NFC filters: it only opens when
+             the launcher opens it. -->
+        <activity
+            android:name="dev.ethan.notecard.MainActivity"
+            android:exported="false"
+            android:label="NoteCard"
+            android:launchMode="singleTop"
+            android:taskAffinity="dev.ethan.notecard.home.notes"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation|density|fontScale|colorMode|layoutDirection|locale"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name="dev.ethan.notecard.CrashActivity"
+            android:process=":crash"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
         <!-- "Add to home screen" from other apps. -->
         <activity
             android:name=".PinShortcutActivity"

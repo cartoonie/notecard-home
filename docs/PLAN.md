@@ -80,10 +80,12 @@ either ask NoteCard to seal them through the bridge, or open NoteCard for that s
 2. **Done:** the NoteCard page with the full-body cat (drawn and dressed per theme), stats, the card
    cat and a friend's note waiting; reader mode only while it shows (a tapped card opens in the
    NoteCard app for now); swipe down for notifications; no nags, no auto-adding apps.
-3. **Done, waiting to merge:** NoteCard's home bridge (cartoonie/notecard PR #22): the shared theme
-   and the stats. Still to add: writing achievements, card names and the card cat back.
-4. Cards opening right on the page (NoteCard's screens hosted in the launcher), auto-lock, and the
-   bridge writing shared data back.
+3. **Done:** NoteCard's home bridge (cartoonie/notecard #22): the shared theme and the stats.
+4. **Done, waiting to merge (cartoonie/notecard #23):** cards open right on the NoteCard page with
+   NoteCard's own screens, in the same theme; achievements, card names, stats, the card cat,
+   settings and theme games are pulled from NoteCard before and sent back after; friends and
+   backups hand over to the NoteCard app; auto-lock after the screen's been off (Home settings →
+   Lock the card). Home settings rebuilt in NoteCard's own style.
 5. Notification dots, themed icons and icon packs, search commands and note titles.
 6. The Riced, Old School and Aero layouts, theme-specific tops, themed settings.
 7. Battery-saver stillness everywhere, the manual checklist on a real phone, then the one big
