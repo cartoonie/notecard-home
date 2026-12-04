@@ -100,6 +100,8 @@ class CatBody(ctx: Context) : View(ctx) {
     fun watch(on: Boolean) { if (on) set(Act.WATCH, 6f) else if (act == Act.WATCH) set(Act.SIT, 2f) }
     fun happy() { set(Act.HAPPY, 2.5f); performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
     fun squint() = set(Act.SQUINT, 2f)
+    /** Petted from the "pet the cat" command. */
+    fun purr() { set(Act.PURR, 4f); performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
     private fun set(a: Act, secs: Float) { act = a; actLeft = secs; invalidate() }
 
@@ -126,7 +128,7 @@ class CatBody(ctx: Context) : View(ctx) {
             if (abs(target - x) <= speed) { x = target; set(Act.SIT, 2f + rnd.nextFloat() * 2f) }
             else x += speed * dir
         }
-        if (actLeft <= 0f && act != Act.PURR) nextAct()
+        if (actLeft <= 0f && !(act == Act.PURR && touching)) nextAct()
         nextBlink -= dt
         if (nextBlink <= 0f) { blink = 0.16f; nextBlink = 2f + rnd.nextFloat() * 4f }
         if (blink > 0f) blink -= dt
@@ -135,19 +137,21 @@ class CatBody(ctx: Context) : View(ctx) {
     // ------------------------------------------------------------------ touch
 
     private var downAt = 0L
+    private var touching = false
     private val hold = Runnable { set(Act.PURR, 999f); performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); announceForAccessibility("Purr") }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downAt = System.currentTimeMillis(); postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong()); return true }
+            MotionEvent.ACTION_DOWN -> { touching = true; downAt = System.currentTimeMillis(); postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong()); return true }
             MotionEvent.ACTION_MOVE -> if (act == Act.PURR && System.currentTimeMillis() % 300 < 20) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             MotionEvent.ACTION_UP -> {
+                touching = false
                 removeCallbacks(hold)
                 if (act == Act.PURR) set(Act.HAPPY, 1.5f)
                 else { dir = if (e.x > x * width) 1f else -1f; set(Act.LOOK, 2f); performClick() }
             }
-            MotionEvent.ACTION_CANCEL -> { removeCallbacks(hold); if (act == Act.PURR) set(Act.SIT, 2f) }
+            MotionEvent.ACTION_CANCEL -> { touching = false; removeCallbacks(hold); if (act == Act.PURR) set(Act.SIT, 2f) }
         }
         return true
     }

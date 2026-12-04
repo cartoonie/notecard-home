@@ -1,5 +1,6 @@
 package dev.ethan.notecard.home
 
+import dev.ethan.notecard.R
 import android.app.AlertDialog
 import android.content.pm.ApplicationInfo
 import android.content.pm.ShortcutInfo

@@ -52,6 +52,29 @@ object Home {
         layout = loaded ?: HomeLayout()
     }
 
+    private var iconKey = "normal|0"
+
+    /** Makes sure the icon cache draws in the chosen style for [theme] (themed icons use its
+     *  colours). Reads an icon pack, so call it off the main thread. True if anything changed. */
+    @Synchronized
+    fun ensureIconStyle(theme: Int): Boolean {
+        val key = "${store.iconStyle}|$theme"
+        if (key == iconKey) return false
+        iconKey = key
+        applyIconStyle()
+        return true
+    }
+
+    private fun applyIconStyle() {
+        val st = store.iconStyle
+        icons.style = when {
+            st == "themed" -> IconStyle.Themed
+            st.startsWith("pack:") -> try { IconStyle.Pack(IconPackSource(app, st.removePrefix("pack:"))) } catch (e: Exception) { Guard.note("icon pack", e); IconStyle.Normal }
+            else -> IconStyle.Normal
+        }
+        icons.forgetAll()
+    }
+
     fun changed() {
         version++
         store.save(layout)

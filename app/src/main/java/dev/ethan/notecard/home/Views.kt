@@ -56,6 +56,16 @@ class IconView(private val a: HomeActivity, private val onWallpaper: Boolean) : 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val dst = RectF()
 
+    /** The apps whose notifications put a dot on this icon (one app, or a folder's apps). */
+    private var dotRefs: List<Pair<String, Long>> = emptyList()
+    private var dot = false
+
+    /** Checks for notifications again (Dots changed). */
+    fun refreshDot() {
+        val d = dotRefs.any { Dots.has(it.first, it.second) }
+        if (d != dot) { dot = d; invalidate() }
+    }
+
     init {
         isClickable = true
         isLongClickable = true
@@ -65,7 +75,8 @@ class IconView(private val a: HomeActivity, private val onWallpaper: Boolean) : 
 
     fun bindApp(info: AppInfo, shownLabel: String, id: Long) {
         kind = Kind.APP; app = info; label = shownLabel; itemId = id
-        contentDescription = if (info.isWork) "$shownLabel, work" else shownLabel
+        dotRefs = listOf(info.ref.pkg to info.ref.user); dot = dotRefs.any { Dots.has(it.first, it.second) }
+        contentDescription = (if (info.isWork) "$shownLabel, work" else shownLabel) + (if (dot) ", has notifications" else "")
         val t = ++token
         bmp = a.icons.cached("app:${info.ref.key}", iconPx)
         if (bmp == null) a.icons.app(info, iconPx) { b -> if (t == token) { bmp = b; invalidate() } }
@@ -74,6 +85,7 @@ class IconView(private val a: HomeActivity, private val onWallpaper: Boolean) : 
 
     fun bindShortcut(id: Long, shownLabel: String, icon: Bitmap?) {
         kind = Kind.SHORTCUT; app = null; label = shownLabel; itemId = id; bmp = icon; token++
+        dotRefs = emptyList(); dot = false
         contentDescription = shownLabel
         invalidate()
     }
@@ -82,12 +94,14 @@ class IconView(private val a: HomeActivity, private val onWallpaper: Boolean) : 
 
     fun bindMissing(id: Long, shownLabel: String) {
         kind = Kind.MISSING; app = null; label = shownLabel; itemId = id; bmp = null; token++
+        dotRefs = emptyList(); dot = false
         contentDescription = "$shownLabel, not available"
         invalidate()
     }
 
     fun bindFolder(id: Long, name: String, apps: List<AppInfo>, count: Int) {
         kind = Kind.FOLDER; app = null; label = name; itemId = id; bmp = null
+        dotRefs = apps.map { it.ref.pkg to it.ref.user }; dot = dotRefs.any { Dots.has(it.first, it.second) }
         contentDescription = (if (name.isBlank()) "Folder" else "Folder: $name") + ", $count apps"
         val t = ++token
         val px = (iconPx * 0.36f).toInt()
@@ -117,6 +131,13 @@ class IconView(private val a: HomeActivity, private val onWallpaper: Boolean) : 
                 fill.color = Look.withAlpha(if (onWallpaper) a.look.homeText else a.look.onSurfaceMuted, 0.15f)
                 canvas.drawOval(dst, fill)
             }
+        }
+        if (dot) {
+            // A notification dot in the theme's accent, ringed so it shows on any icon.
+            val r = iconPx * 0.11f
+            val cx = dst.right - r * 0.9f; val cy = dst.top + r * 0.9f
+            fill.color = a.look.surface; canvas.drawCircle(cx, cy, r * 1.3f, fill)
+            fill.color = a.look.accent; canvas.drawCircle(cx, cy, r, fill)
         }
         if (lh > 0) {
             val shown = TextUtils.ellipsize(label, text, width - a.dpf(8f), TextUtils.TruncateAt.END).toString()

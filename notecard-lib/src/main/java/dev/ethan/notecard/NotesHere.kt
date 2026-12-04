@@ -98,6 +98,22 @@ object NotesHere {
         open = null
     }
 
+    private fun unlocked(): MainActivity? = (open?.get() as? MainActivity)?.takeIf { !it.isFinishing && it.cardState == 3 }
+
+    /** Titles of the notes on the card that's open and unlocked here (never burn-after-reading
+     *  notes). Empty when no card is open. Main thread only. */
+    fun titles(): List<String> = unlocked()?.notes?.filter { !it.burn }?.map { it.title }?.filter { it.isNotBlank() }?.distinct() ?: emptyList()
+
+    /** Brings the open card to the front at note [title] (made if it isn't there yet). False if no
+     *  card is open and unlocked. */
+    fun goTo(from: Activity, title: String): Boolean {
+        val a = unlocked() ?: return false
+        val opts = ActivityOptions.makeCustomAnimation(from, android.R.anim.fade_in, android.R.anim.fade_out).toBundle()
+        try { from.startActivity(Intent(from, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), opts) } catch (e: Exception) { return false }
+        a.window.decorView.post { try { a.goTo(title) } catch (e: Exception) { } }
+        return true
+    }
+
     /** Opens NoteCard here, with [tag] if a card was just held to the phone. */
     fun open(from: Activity, tag: Tag?, message: NdefMessage?) {
         io.execute {

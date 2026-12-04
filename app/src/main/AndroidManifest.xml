@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- Reading cards on the NoteCard page (only while that page is showing). -->
     <uses-permission android:name="android.permission.NFC" />
+    <!-- "timer 10m" in search sets a timer in your clock app. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- NoteCard's home bridge: the shared theme and your stats. Both apps are signed with the
          same key, so both declare it and only they can use it. -->
     <permission
@@ -44,6 +46,12 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.APP_CALENDAR" />
         </intent>
+        <!-- Icon packs (ADW / Nova format), and the clock app for timers. -->
+        <intent><action android:name="org.adw.launcher.THEMES" /></intent>
+        <intent><action android:name="com.novalauncher.THEME" /></intent>
+        <intent><action android:name="com.teslacoilsw.launcher.THEME" /></intent>
+        <intent><action android:name="com.gau.go.launcherex.theme" /></intent>
+        <intent><action android:name="android.intent.action.SET_TIMER" /></intent>
         <!-- NoteCard itself: opening it, its widget and its home bridge. -->
         <package android:name="dev.ethan.notecard" />
     </queries>
@@ -124,6 +132,17 @@
                 <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
             </intent-filter>
         </activity>
+
+        <!-- Notification dots (only once you allow notification access in Home settings). -->
+        <service
+            android:name=".DotsService"
+            android:exported="true"
+            android:label="NoteCard Home dots"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <receiver
             android:name=".UpgradeReceiver"

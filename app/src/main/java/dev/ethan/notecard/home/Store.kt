@@ -131,6 +131,11 @@ class Store(private val c: Context) {
         get() = prefs.getBoolean("default_nudge_dismissed", false)
         set(v) = prefs.edit().putBoolean("default_nudge_dismissed", v).apply()
 
+    /** Icon style: "normal", "themed" or "pack:<package>". */
+    var iconStyle: String
+        get() = prefs.getString("icon_style", "normal") ?: "normal"
+        set(v) = prefs.edit().putString("icon_style", v).apply()
+
     /** Minutes after the screen turns off before an open card locks (0: never). */
     var lockMinutes: Int
         get() = prefs.getInt("lock_minutes", 2)

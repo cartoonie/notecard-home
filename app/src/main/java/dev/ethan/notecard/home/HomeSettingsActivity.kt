@@ -121,6 +121,7 @@ class HomeSettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        packs = IconArt.installedPacks(this)
         // Recreate if the theme changed meanwhile (here or in NoteCard).
         if (look.theme != HomeLink.theme(this)) { recreate(); return }
         build()
@@ -176,6 +177,10 @@ class HomeSettingsActivity : Activity() {
             }
 
             group("Home screen") {
+                chevron(R.drawable.ic_apps, "App icons", caption(iconStyleLabel())) { iconSheet() }
+                chevron(R.drawable.ic_info, "Notification dots", caption(if (Dots.allowed(this@HomeSettingsActivity)) "On" else "Off")) {
+                    Dots.openAccess(this@HomeSettingsActivity)
+                }
                 switch(R.drawable.ic_eye, "Show the date at the top", store.showDate) { store.showDate = it }
                 chevron(R.drawable.ic_pencil, "City next to the date", caption(store.city.ifEmpty { "None" })) { citySheet() }
                 switch(R.drawable.ic_plus, "Put new apps on the home screen", store.addNewApps) { store.addNewApps = it }
@@ -283,6 +288,28 @@ class HomeSettingsActivity : Activity() {
             val both = HomeLink.setTheme(this, i)
             Toast.makeText(this, if (both) "NoteCard changed too." else "Theme changed.", Toast.LENGTH_SHORT).show()
             recreate()
+        }
+    }
+
+    private var packs: List<Pair<String, String>> = emptyList()
+
+    private fun iconStyleLabel(): String {
+        val st = store.iconStyle
+        return when {
+            st == "themed" -> "Themed"
+            st.startsWith("pack:") -> packs.firstOrNull { it.first == st.removePrefix("pack:") }?.second ?: "Icon pack"
+            else -> "Normal"
+        }
+    }
+
+    private fun iconSheet() {
+        packs = IconArt.installedPacks(this)
+        val keys = listOf("normal", "themed") + packs.map { "pack:${it.first}" }
+        val names = listOf("Normal (each app's own)", "Themed (${look.themeName} colours)") + packs.map { "Icon pack: ${it.second}" }
+        choices("App icons", names, keys.indexOf(store.iconStyle).coerceAtLeast(0)) { i ->
+            store.iconStyle = keys[i]
+            build()
+            snack.show(if (packs.isEmpty() && i < 2) "Install an icon pack (ADW or Nova format) to use it here." else "Icons updated.")
         }
     }
 

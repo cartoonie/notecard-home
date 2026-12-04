@@ -86,7 +86,9 @@ either ask NoteCard to seal them through the bridge, or open NoteCard for that s
    settings and theme games are pulled from NoteCard before and sent back after; friends and
    backups hand over to the NoteCard app; auto-lock after the screen's been off (Home settings →
    Lock the card). Home settings rebuilt in NoteCard's own style.
-5. Notification dots, themed icons and icon packs, search commands and note titles.
+5. **Done:** notification dots (opt-in, theme accent), app icons normal / themed / icon packs
+   (ADW and Nova), search commands (calc, convert, timer, phone controls, theme, note, pet the
+   cat, reload, settings…) and note titles from the open card.
 6. The Riced, Old School and Aero layouts, theme-specific tops, themed settings.
 7. Battery-saver stillness everywhere, the manual checklist on a real phone, then the one big
    release.

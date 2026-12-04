@@ -1,5 +1,6 @@
 package dev.ethan.notecard.home
 
+import dev.ethan.notecard.R
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Typeface
@@ -25,6 +26,10 @@ import android.widget.ScrollView
 import android.widget.SectionIndexer
 import android.widget.TextView
 import dev.ethan.notecard.home.model.SearchMatch
+import dev.ethan.notecard.home.model.Command
+import dev.ethan.notecard.home.model.Commands
+import dev.ethan.notecard.HomeLink
+import dev.ethan.notecard.NotesHere
 import dev.ethan.notecard.home.model.SettingsShortcuts
 import dev.ethan.notecard.home.model.Usage
 import kotlin.math.abs
@@ -85,7 +90,7 @@ class Drawer(private val a: HomeActivity) : FrameLayout(a) {
             setPadding(a.dp(12), a.dp(14), a.dp(8), a.dp(14))
             setOnEditorActionListener { _, id, ev ->
                 val enter = id == EditorInfo.IME_ACTION_SEARCH || (ev != null && ev.keyCode == KeyEvent.KEYCODE_ENTER && ev.action == KeyEvent.ACTION_DOWN)
-                if (enter) a.webSearch(text.toString())
+                if (enter) a.submitSearch(text.toString())
                 enter
             }
             addTextChangedListener(object : TextWatcher {
@@ -189,6 +194,10 @@ class Drawer(private val a: HomeActivity) : FrameLayout(a) {
     }
 
     private fun fillResults(q: String) {
+        // A command (calc, convert, timer, wifi, theme…) goes first: Enter runs it.
+        Commands.parse(q, HomeLink.themeNames())?.let { cmd ->
+            results.addView(resultRow(commandIcon(cmd), cmd.title, cmd.sub ?: "Enter to run") { a.runCommand(cmd) })
+        }
         val apps = SearchMatch.rank(q, a.catalog.apps, { it.label }).take(8)
         if (apps.isNotEmpty()) {
             results.addView(sectionLabel("Apps"))
@@ -203,6 +212,12 @@ class Drawer(private val a: HomeActivity) : FrameLayout(a) {
             val rest = apps.size % 4
             if (rest != 0) repeat(4 - rest) { row?.addView(View(a), LinearLayout.LayoutParams(0, -1, 1f)) }
         }
+        // Note titles from the card that's open on the NoteCard page (only while it's unlocked).
+        val notes = SearchMatch.rank(q, NotesHere.titles(), { it }).take(5)
+        if (notes.isNotEmpty()) {
+            results.addView(sectionLabel("On your card"))
+            for (t in notes) results.addView(resultRow(R.drawable.ic_notes, t, null) { a.openNote(t) })
+        }
         results.addView(resultRow(R.drawable.ic_search, "Search Brave for “$q”", if (a.braveInstalled()) "Opens in Brave" else "Brave isn't installed") { a.webSearch(q) })
         val settings = SettingsShortcuts.find(q)
         if (settings.isNotEmpty()) {
@@ -210,6 +225,15 @@ class Drawer(private val a: HomeActivity) : FrameLayout(a) {
             for (s in settings) results.addView(resultRow(R.drawable.ic_sliders, s.label, null) { a.openSetting(s.action) })
         }
         // Milestone 2 adds note titles from an unlocked card here.
+    }
+
+    private fun commandIcon(c: Command): Int = when (c) {
+        is Command.Calc, is Command.Convert -> R.drawable.ic_sliders
+        is Command.Timer -> R.drawable.ic_refresh
+        is Command.Theme -> R.drawable.ic_swatch
+        is Command.NoteCard -> R.drawable.ic_notes
+        is Command.Launcher -> R.drawable.ic_sliders
+        is Command.Control -> R.drawable.ic_sliders
     }
 
     private fun resultRow(icon: Int, title: String, sub: String?, go: () -> Unit): View {

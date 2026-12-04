@@ -1,5 +1,6 @@
 package dev.ethan.notecard.home
 
+import dev.ethan.notecard.R
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -43,6 +44,8 @@ import dev.ethan.notecard.home.model.FolderItem
 import dev.ethan.notecard.home.model.HomeLayout
 import dev.ethan.notecard.home.model.Item
 import dev.ethan.notecard.home.model.ShortcutItem
+import dev.ethan.notecard.home.model.Command
+import dev.ethan.notecard.home.model.Commands
 import dev.ethan.notecard.home.model.WidgetItem
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
@@ -146,6 +149,9 @@ class HomeActivity : Activity(), Catalog.Listener {
         else buildHome()
         catalog.refresh()
         Home.onChange = { if (resumed) render() }
+        Dots.onChange = { refreshDots(root) }
+        // Icons in the chosen style (an icon pack is read off the main thread).
+        bg.execute { if (Home.ensureIconStyle(look.theme)) runOnUiThread { if (!isDestroyed) { render(); drawer?.reload() } } }
         Home.store.loadNote?.let { toast(it) }
         registerReceiver(dateTicker, IntentFilter().apply {
             addAction(Intent.ACTION_DATE_CHANGED); addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED)
@@ -172,6 +178,13 @@ class HomeActivity : Activity(), Catalog.Listener {
         catalog.stopWatching()
         if (catalog.listener === this) catalog.listener = null
         Home.onChange = null
+        Dots.onChange = null
+        if (torchWatching) try { getSystemService(android.hardware.camera2.CameraManager::class.java).unregisterTorchCallback(torchWatch) } catch (_: Exception) { }
+    }
+
+    private fun refreshDots(v: View) {
+        if (v is IconView) v.refreshDot()
+        else if (v is android.view.ViewGroup) for (i in 0 until v.childCount) refreshDots(v.getChildAt(i))
     }
 
     override fun onResume() {
@@ -181,6 +194,7 @@ class HomeActivity : Activity(), Catalog.Listener {
         if (look.theme != HomeLink.theme(this) || look.sceneOnHome != (look.hasScene && store.sceneOnHome(look.theme))) { recreate(); return }
         updateReader()
         if (workspace?.page == -1) noteCardPage?.refresh()
+        bg.execute { if (Home.ensureIconStyle(look.theme)) runOnUiThread { if (!isDestroyed) { render(); drawer?.reload() } } }
         bg.execute { if (HomeLink.sync(this)) runOnUiThread { if (!isFinishing) recreate() } }
         if (renderedVersion != Home.version) render()
         updateGlance()
@@ -843,6 +857,97 @@ class HomeActivity : Activity(), Catalog.Listener {
     fun braveInstalled(): Boolean = try {
         packageManager.getApplicationInfo(BraveSearch.PACKAGE, 0).enabled
     } catch (e: PackageManager.NameNotFoundException) { false }
+
+    // ------------------------------------------------------------------ commands and notes in search
+
+    /** Enter in search: run the command if it is one, otherwise search the web. */
+    fun submitSearch(query: String) {
+        val cmd = Commands.parse(query, HomeLink.themeNames())
+        if (cmd != null) runCommand(cmd) else webSearch(query)
+    }
+
+    /** Opens a note from the card that's open on the NoteCard page. */
+    fun openNote(title: String) {
+        if (!dev.ethan.notecard.NotesHere.goTo(this, title)) toast("Open your card on the NoteCard page first")
+    }
+
+    fun runCommand(c: Command) {
+        Guard.guard<Unit>("command", Unit) {
+            when (c) {
+                is Command.Calc -> copy(Commands.format(c.value))
+                is Command.Convert -> copy(Commands.format(c.value, 6))
+                is Command.Timer -> try {
+                    startActivity(Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+                        .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, c.seconds)
+                        .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+                        .apply { c.label?.let { putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, it) } }
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    toast("Timer set: ${Commands.duration(c.seconds)}")
+                } catch (e: ActivityNotFoundException) { toast("No clock app for timers") }
+                is Command.Control -> control(c)
+                is Command.Theme -> {
+                    HomeLink.setTheme(this, c.index)
+                    recreate()
+                }
+                is Command.NoteCard -> when (c.what) {
+                    "note" -> {
+                        val t = c.text ?: ""
+                        if (!dev.ethan.notecard.NotesHere.goTo(this, t)) {
+                            copy(t)
+                            closeDrawer(); workspace?.snapTo(-1)
+                            toast("Copied. Hold your card here, then paste it into a new note.")
+                        }
+                    }
+                    "friends" -> openNoteCard(null)
+                    "pet" -> { closeDrawer(); workspace?.snapTo(-1); root.postDelayed({ noteCardPage?.cat?.purr() }, 450) }
+                    else -> { closeDrawer(); workspace?.snapTo(-1) }
+                }
+                is Command.Launcher -> when (c.what) {
+                    "reload" -> recreate()
+                    "widgets" -> { closeDrawer(); widgetPicker() }
+                    else -> openSettings()
+                }
+            }
+        }
+    }
+
+    private fun copy(t: String) {
+        (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+            .setPrimaryClip(android.content.ClipData.newPlainText("NoteCard Home", t))
+        if (android.os.Build.VERSION.SDK_INT < 33) toast("Copied $t")
+    }
+
+    private var torchOn = false
+    private val torchWatch = object : android.hardware.camera2.CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(id: String, enabled: Boolean) { torchOn = enabled }
+    }
+    private var torchWatching = false
+
+    private fun control(c: Command.Control) {
+        if (c.what == "flashlight") {
+            val cm = getSystemService(android.hardware.camera2.CameraManager::class.java)
+            if (!torchWatching) { cm.registerTorchCallback(torchWatch, null); torchWatching = true }
+            val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+            if (id == null) { toast("No flashlight on this phone"); return }
+            cm.setTorchMode(id, c.on ?: !torchOn)
+            return
+        }
+        val action = when (c.what) {
+            "wifi" -> Settings.Panel.ACTION_WIFI
+            "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
+            "dnd" -> "android.settings.ZEN_MODE_SETTINGS"
+            "brightness" -> Settings.ACTION_DISPLAY_SETTINGS
+            "nfc" -> Settings.Panel.ACTION_NFC
+            "airplane" -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
+            "location" -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
+            "volume" -> Settings.Panel.ACTION_VOLUME
+            "battery" -> Intent.ACTION_POWER_USAGE_SUMMARY
+            "internet" -> Settings.Panel.ACTION_INTERNET_CONNECTIVITY
+            "hotspot" -> "android.settings.TETHER_SETTINGS"
+            else -> Settings.ACTION_SETTINGS
+        }
+        openSetting(action)
+    }
 
     fun webSearch(query: String) {
         when (val plan = BraveSearch.plan(query, braveInstalled(), store.alwaysDefaultBrowser)) {

@@ -49,8 +49,23 @@ class Icons(private val c: Context) {
         }
     }
 
+    /** How app icons look: the app's own, NoteCard-themed, or from an icon pack (Home settings). */
+    @Volatile var style: IconStyle = IconStyle.Normal
+
     fun app(a: AppInfo, px: Int, done: (Bitmap?) -> Unit) =
-        load("app:${a.ref.key}", px, { a.info.getBadgedIcon(density) }, done)
+        load("app:${a.ref.key}", px, { styled(a, px) }, done)
+
+    /** The app's icon in the chosen style; work apps keep their briefcase badge. */
+    private fun styled(a: AppInfo, px: Int): Drawable? {
+        val st = style
+        val plain = { a.info.getBadgedIcon(density) }
+        val raw: Drawable = when (st) {
+            IconStyle.Normal -> return plain()
+            is IconStyle.Pack -> st.source.drawable(a.ref.pkg, a.ref.cls, density) ?: return plain()
+            IconStyle.Themed -> IconArt.themed(a.info.getIcon(density), px)
+        }
+        return if (a.isWork) c.packageManager.getUserBadgedIcon(raw, a.user) else raw
+    }
 
     fun shortcut(launcher: LauncherApps, s: ShortcutInfo, px: Int, done: (Bitmap?) -> Unit) =
         load("sc:${s.`package`}/${s.id}/${s.userHandle.hashCode()}", px, { launcher.getShortcutBadgedIconDrawable(s, density) }, done)
